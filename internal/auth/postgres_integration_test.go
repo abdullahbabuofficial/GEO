@@ -457,7 +457,7 @@ func TestOpenStoreRejectsSuperuserAndAcceptsAppRole(t *testing.T) {
 	if _, ok := store.(*MemoryStore); ok {
 		t.Fatal("memory fallback for superuser url")
 	}
-	if !errors.Is(err, ErrDBUnavailable) || !strings.Contains(err.Error(), "superuser") && !strings.Contains(err.Error(), "bypass") {
+	if !errors.Is(err, ErrDBUnavailable) || !errors.Is(err, ErrRoleBypassesRLS) {
 		t.Fatalf("err %v", err)
 	}
 
