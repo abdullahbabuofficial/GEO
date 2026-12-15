@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
 
-const routes = ["/app", "/app/map", "/app/devices", "/app/places", "/app/more"];
+const routes = ["/app/", "/app/map", "/app/devices", "/app/places", "/app/more"];
 
 test.describe("axe accessibility smoke", () => {
   for (const path of routes) {

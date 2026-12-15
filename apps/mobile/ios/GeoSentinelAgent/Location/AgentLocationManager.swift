@@ -5,7 +5,7 @@ import Foundation
 /// Core Location manager with authorization flows and adaptive sampling hooks.
 @MainActor
 public final class AgentLocationManager: NSObject, ObservableObject {
-    @Published public private(set) var authorizationStatus: CLAuthorizationStatus
+    @Published public private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
     @Published public private(set) var lastLocation: AgentLocation?
     @Published public private(set) var lastError: String?
 
@@ -15,8 +15,8 @@ public final class AgentLocationManager: NSObject, ObservableObject {
 
     public init(sampling: AdaptiveSamplingPolicy = DefaultAdaptiveSampling()) {
         self.sampling = sampling
-        self.authorizationStatus = manager.authorizationStatus
         super.init()
+        self.authorizationStatus = manager.authorizationStatus
         manager.delegate = self
         manager.allowsBackgroundLocationUpdates = false
         manager.pausesLocationUpdatesAutomatically = true
@@ -67,9 +67,10 @@ public final class AgentLocationManager: NSObject, ObservableObject {
 
 extension AgentLocationManager: CLLocationManagerDelegate {
     nonisolated public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
         Task { @MainActor in
-            self.authorizationStatus = manager.authorizationStatus
-            if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+            self.authorizationStatus = status
+            if status == .denied || status == .restricted {
                 self.lastError = "Location permission denied. Tracking is permission-based and revocable in Settings."
             }
         }

@@ -13,11 +13,12 @@ import {
 import {
   ADMIN_LIVE_NAV,
   ADMIN_ROUTES,
-  ADMIN_SAMPLE_NAV,
   resolvePublicLoginURL,
 } from '@geo/config';
 import { Button, cn, LoadingSkeleton, SkipLink, useDocumentTitle } from '@geo/ui';
 import { useAdminStore } from '../store/adminStore';
+
+const MOBILE_PRIMARY_NAV_IDS = new Set<string>(['overview', 'health', 'carriers', 'audit']);
 
 function readServerStepUp(data: AuthMeResult | undefined): boolean {
   if (!data) return false;
@@ -63,15 +64,17 @@ export function AdminShell() {
   const navigate = useNavigate();
 
   const isStepUpRoute = location.pathname === ADMIN_ROUTES.stepUp;
-  const isOnSampleRoute = ADMIN_SAMPLE_NAV.some((item) => location.pathname === item.path);
-  const [sampleNavOpen, setSampleNavOpen] = useState(isOnSampleRoute);
+  const mobilePrimaryNav = ADMIN_LIVE_NAV.filter((item) => MOBILE_PRIMARY_NAV_IDS.has(item.id));
+  const mobileMoreNav = ADMIN_LIVE_NAV.filter((item) => !MOBILE_PRIMARY_NAV_IDS.has(item.id));
+  const isOnMoreRoute = mobileMoreNav.some((item) => location.pathname === item.path);
+  const [moreNavOpen, setMoreNavOpen] = useState(isOnMoreRoute);
   const [clearError, setClearError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOnSampleRoute) {
-      setSampleNavOpen(true);
+    if (isOnMoreRoute) {
+      setMoreNavOpen(true);
     }
-  }, [isOnSampleRoute]);
+  }, [isOnMoreRoute]);
 
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
@@ -265,7 +268,7 @@ export function AdminShell() {
           <p className="mt-1 text-lg font-semibold text-text">Control plane</p>
         </div>
 
-        <nav className="mt-8 flex flex-col gap-1" aria-label="Admin">
+        <nav className="mt-6 flex flex-col gap-1 overflow-y-auto" aria-label="Admin">
           {ADMIN_LIVE_NAV.map((item) => (
             <NavLink
               key={item.id}
@@ -285,53 +288,7 @@ export function AdminShell() {
           ))}
         </nav>
 
-        <div className="mt-6 border-t border-border pt-4">
-          <button
-            type="button"
-            aria-expanded={sampleNavOpen}
-            aria-controls="admin-sample-nav-desktop"
-            onClick={() => setSampleNavOpen((open) => !open)}
-            className="flex min-h-11 w-full items-center justify-between rounded-geo px-3 py-2 text-left text-xs font-medium text-warning transition hover:bg-surface-elevated"
-          >
-            <span className="flex items-center gap-2">
-              <span className="geo-mono uppercase tracking-[0.14em]">Not live</span>
-              <span className="rounded-md border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                Sample
-              </span>
-            </span>
-            <span aria-hidden="true" className="geo-mono text-xs">
-              {sampleNavOpen ? '−' : '+'}
-            </span>
-          </button>
-
-          {sampleNavOpen ? (
-            <nav
-              id="admin-sample-nav-desktop"
-              className="mt-1 flex flex-col gap-1 pl-1"
-              aria-label="Not live previews"
-            >
-              {ADMIN_SAMPLE_NAV.map((item) => (
-                <NavLink
-                  key={item.id}
-                  to={item.path}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex min-h-11 items-center justify-between rounded-geo px-3 py-2 text-xs font-medium transition',
-                      isActive
-                        ? 'border border-warning/40 bg-warning/15 text-warning'
-                        : 'text-text-muted hover:bg-surface-elevated hover:text-text',
-                    )
-                  }
-                >
-                  <span>{item.label}</span>
-                  <span className="geo-mono text-[10px] uppercase text-warning">Sample</span>
-                </NavLink>
-              ))}
-            </nav>
-          ) : null}
-        </div>
-
-        <div className="mt-auto pt-6">
+        <div className="mt-auto pt-4">
           <Button
             variant="ghost"
             size="md"
@@ -371,7 +328,7 @@ export function AdminShell() {
           </div>
 
           <nav className="mt-2 flex flex-wrap items-center gap-2" aria-label="Admin mobile">
-            {ADMIN_LIVE_NAV.map((item) => (
+            {mobilePrimaryNav.map((item) => (
               <NavLink
                 key={item.id}
                 to={item.path}
@@ -388,47 +345,50 @@ export function AdminShell() {
                 {item.label}
               </NavLink>
             ))}
-          </nav>
 
-          <div className="mt-2">
             <button
               type="button"
-              aria-expanded={sampleNavOpen}
-              aria-controls="admin-sample-nav-mobile"
-              onClick={() => setSampleNavOpen((open) => !open)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-geo border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning transition hover:bg-warning/20"
+              aria-expanded={moreNavOpen}
+              aria-controls="admin-more-nav-mobile"
+              onClick={() => setMoreNavOpen((open) => !open)}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-1.5 rounded-geo border px-3 py-2 text-xs font-medium transition',
+                isOnMoreRoute || moreNavOpen
+                  ? 'border-critical/40 bg-critical/15 text-critical'
+                  : 'border-border bg-surface-elevated text-text-muted hover:text-text',
+              )}
             >
-              <span>Not live</span>
+              <span>More</span>
               <span aria-hidden="true" className="geo-mono text-xs">
-                {sampleNavOpen ? '−' : '+'}
+                {moreNavOpen ? '−' : '+'}
               </span>
             </button>
+          </nav>
 
-            {sampleNavOpen ? (
-              <nav
-                id="admin-sample-nav-mobile"
-                className="mt-2 flex flex-wrap items-center gap-2"
-                aria-label="Not live previews mobile"
-              >
-                {ADMIN_SAMPLE_NAV.map((item) => (
-                  <NavLink
-                    key={item.id}
-                    to={item.path}
-                    className={({ isActive }) =>
-                      cn(
-                        'inline-flex min-h-11 items-center rounded-geo border px-3 py-2 text-xs font-medium transition',
-                        isActive
-                          ? 'border-warning/40 bg-warning/15 text-warning'
-                          : 'border-border bg-surface text-text-muted hover:text-text',
-                      )
-                    }
-                  >
-                    {item.label}
-                  </NavLink>
-                ))}
-              </nav>
-            ) : null}
-          </div>
+          {moreNavOpen ? (
+            <nav
+              id="admin-more-nav-mobile"
+              className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2"
+              aria-label="More admin sections"
+            >
+              {mobileMoreNav.map((item) => (
+                <NavLink
+                  key={item.id}
+                  to={item.path}
+                  className={({ isActive }) =>
+                    cn(
+                      'inline-flex min-h-11 items-center rounded-geo border px-3 py-2 text-xs font-medium transition',
+                      isActive
+                        ? 'border-critical/40 bg-critical/20 text-critical'
+                        : 'border-border bg-surface text-text-muted hover:text-text',
+                    )
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+          ) : null}
         </header>
 
         <main

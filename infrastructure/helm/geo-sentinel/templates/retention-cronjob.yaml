@@ -1,0 +1,68 @@
+{{- if .Values.retention.enabled }}
+{{- $retImg := .Values.retention.image | default dict }}
+{{- $imgRepo := $retImg.repository | default "geo-sentinel/retention" }}
+{{- $imgTag := $retImg.tag | default "0.1.0" }}
+{{- $imgPull := $retImg.pullPolicy | default "IfNotPresent" }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "geo-sentinel.fullname" . }}-retention
+  labels:
+    {{- include "geo-sentinel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: retention
+spec:
+  schedule: {{ .Values.retention.schedule | default "15 3 * * *" | quote }}
+  {{- if .Values.retention.timeZone }}
+  timeZone: {{ .Values.retention.timeZone | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.retention.successfulJobsHistoryLimit | default 3 }}
+  failedJobsHistoryLimit: {{ .Values.retention.failedJobsHistoryLimit | default 3 }}
+  {{- if .Values.retention.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ .Values.retention.startingDeadlineSeconds }}
+  {{- end }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "geo-sentinel.labels" . | nindent 8 }}
+        app.kubernetes.io/component: retention
+    spec:
+      backoffLimit: {{ .Values.retention.backoffLimit | default 2 }}
+      activeDeadlineSeconds: {{ .Values.retention.activeDeadlineSeconds | default 300 }}
+      template:
+        metadata:
+          labels:
+            {{- include "geo-sentinel.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: retention
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "geo-sentinel.serviceAccountName" . }}
+          {{- with .Values.global.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: retention
+              image: "{{ $imgRepo }}:{{ $imgTag }}"
+              imagePullPolicy: {{ $imgPull }}
+              {{- with .Values.retention.command }}
+              command:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              args:
+                - "--trip-days={{ .Values.retention.tripDays | default 7 }}"
+                - "--audit-days={{ .Values.retention.auditDays | default 90 }}"
+                - "--dedup-days={{ .Values.retention.dedupDays | default 7 }}"
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              env:
+                - name: MAINTENANCE_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.postgresql.existingSecret }}
+                      key: {{ .Values.retention.maintenanceDatabaseUrlSecretKey | default "maintenance-database-url" }}
+              resources:
+                {{- toYaml (.Values.retention.resources | default .Values.migrations.resources) | nindent 16 }}
+{{- end }}

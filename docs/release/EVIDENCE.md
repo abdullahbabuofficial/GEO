@@ -1,13 +1,16 @@
 # Release evidence pack
 
-## Commands run (2026-12-15, branch `cursor/complete-geo-sentinel-930d`)
+## Commands run (2026-12-15, branch `cursor/complete-live-ops-e2e-930d`, base `develop` @ `d0b99ac`)
 
 ```bash
-go mod tidy
 go vet ./...
+go vet ./scripts/retention.go
 dirs="$(go list -f '{{.Dir}}' ./...)" && out="$(echo "$dirs" | xargs -r gofmt -l)" && test -z "$out"
+gofmt -l scripts/retention.go
 go test -race ./...
+go test -run=^$ -bench=. -benchmem -benchtime=250ms ./services/ingest-gateway ./internal/confidence
 go build -o /dev/null ./services/core-api ./services/ingest-gateway ./services/camara-bridge ./simulators/camara
+go build -o /dev/null ./scripts/retention.go
 pnpm -r --if-present typecheck
 pnpm --filter "./packages/*" --if-present test
 pnpm -r --filter "./packages/*" --filter "./apps/*" build
@@ -15,38 +18,55 @@ npx --yes @redocly/cli@1 lint contracts/openapi/openapi.yaml
 docker compose -f infrastructure/docker/docker-compose.yml -f infrastructure/docker/docker-compose.soak.yml config -q
 make soak
 DATABASE_URL="postgres://geo:...@127.0.0.1:5432/geo_sentinel?sslmode=disable" go run ./scripts/migrate.go verify
+MAINTENANCE_DATABASE_URL="postgres://geo_maintenance:...@127.0.0.1:5432/geo_sentinel?sslmode=disable" go run ./scripts/retention.go --dry-run
+MAINTENANCE_DATABASE_URL="postgres://geo_maintenance:...@127.0.0.1:5432/geo_sentinel?sslmode=disable" go run ./scripts/retention.go
 GEO_TEST_DATABASE_URL="postgres://geo_app:...@127.0.0.1:5432/geo_sentinel?sslmode=disable" go test -race -v ./internal/auth -run TestPostgresStoreIntegration
 REDIS_URL="redis://:...@127.0.0.1:6379/0" go test -race -v -tags=live_redis ./tests/integration
+GEO_E2E_LIVE=1 GEO_PUBLIC_URL=http://127.0.0.1:4173 GEO_USER_URL=http://127.0.0.1:4174 GEO_ADMIN_URL=http://127.0.0.1:4175 \
+  pnpm --filter @geo/e2e exec playwright test --project=mobile-360 --project=laptop-1280
 ```
 
 ## Results (verified in this environment)
 
 | Check | Result |
 |---|---|
-| `go vet ./...` & `gofmt -l` | PASS (0 issues, 0 unformatted files) |
+| `go vet ./...`, `go vet ./scripts/retention.go` & `gofmt -l` | PASS (0 issues, 0 unformatted files) |
 | `go test -race ./...` (all 11 Go packages) | PASS (0 data races) |
 | Cryptographic WebAuthn & FIDO2 step-up + `step-up/clear` (WP-01, UXP-21) | PASS (`go-webauthn/webauthn v0.12.1`; audit repros 1 & 2 return 401/403) |
-| Non-superuser `geo_app` PostgresStore + RLS + `ClearStepUp` (WP-02, WP-08) | PASS (`TestPostgresStoreIntegration` 11.76s against live PostGIS 16 + `011`/`012` migrations) |
+| Non-superuser `geo_app` PostgresStore + RLS + `trips`/`trip_points`/`alerts`/`camara_subscriptions` (WP-02, WP-08, W4-A) | PASS (`TestPostgresStoreIntegration` 21.59s against live PostGIS 16 + `011`/`012` migrations) |
 | Migration advisory lock & SHA-256 checksums (`migrate.go verify`) | PASS (`12 migrations verified`) |
-| Consent enforcement on live, trip, and CAMARA paths (WP-03) | PASS (revokes clear live/recording keys; `consent_denied` enforced) |
+| Least-privilege `geo_maintenance` retention CLI (`scripts/retention.go`) | PASS (live `--dry-run` + live execution against PostGIS 16: `functions_verified: true`, `status: ok`, `17ms`) |
+| Server-side HTTP `Idempotency-Key` middleware (`24h` TTL, replay + `409 idempotency_conflict`) | PASS (`services/core-api/middleware/idempotency_test.go` + `ops_live_test.go`) |
+| Consent enforcement on live, trip, and CAMARA paths + `camara_evidence` trust fusion (WP-03, W4-A) | PASS (revokes clear live/recording keys; `consent_denied` enforced; Simulated vs Provider labels preserved) |
 | Durable `trip_points` ack-after-commit + dual-shape ack (WP-04) | PASS (`PostgresTripStore` + idempotent `seq`) |
 | Non-JSON CSRF closure, `__Host-` prod cookies, recovery 429 (WP-05) | PASS (48-case CSRF matrix + middleware suite) |
-| Enrolled device per-frame HMAC, 401 recording guard, owner-session `/ws/v1/live` (WP-06) | PASS (20/20 `ingest-gateway` tests + live soak 401 check) |
-| OpenAPI/AsyncAPI reconciliation + `chi.Walk` route coverage (WP-07, WP-13) | PASS (`TestOpenAPICoversAllCoreAPIRoutes`, 6/6 JSON schemas, Redocly 0 errors) |
+| Enrolled device per-frame HMAC, 401 recording guard, owner-session `/ws/v1/live` (WP-06) | PASS (`ingest-gateway` tests + live soak 401 check) |
+| OpenAPI/AsyncAPI reconciliation + `chi.Walk` route coverage (WP-07, WP-13, W4-A) | PASS (`TestOpenAPICoversAllCoreAPIRoutes`, 6/6 JSON schemas, Redocly 0 errors) |
 | Live geofence `DetectTransition` & `alert.event` emission (WP-09) | PASS (circle + polygon transitions + consent gating) |
-| Loopback soak ports, Redis auth, Helm probes/migrate-job/`/ws` ingress (WP-10) | PASS (Compose config + Helm template YAML render + `make soak`) |
+| Loopback soak ports, Redis auth, Helm probes/migrate-job/retention-CronJob/`/ws` ingress (WP-10, W4-C) | PASS (`docker compose config` + `make soak` + `retention-cronjob.yaml`) |
 | Redacting logger (attrs + message), Prometheus `/metrics`, hash-chained `audit_events` (WP-11) | PASS (all 3 services serve `/metrics` with zero coordinate labels) |
 | Atomic `TryClaim` CAMARA dedup, `MaxBytesReader` (413), WS read deadline, `(0,0)` bounds (WP-12) | PASS (concurrent dedup test + live soak) |
-| Concurrent cached `GET /api/v1/admin/health` probes (WP-13) | PASS (7/7 probe/cache/timeout/step-up tests; `simulated: true` on simulator upstream) |
+| Live Admin Console endpoints (`health`, `carriers`, `subscriptions`, `events`, `metrics`, `audit`, `backups`, `config`) (WP-13, W4-A/B) | PASS (`ops_live_test.go` + all 9 live screens verified in Playwright E2E) |
 | Workspace TypeScript typecheck & production builds | PASS (all 4 packages + `apps/public`, `apps/user` PWA SW, `apps/admin`) |
-| Node 22 package unit suites (`@geo/api-client` + `@geo/maps`) | PASS (45/45 tests: 31 api-client + 14 maps) |
-| User bundle split & PWA icons (UXP-18, UXP-22) | PASS (entry **73.35 kB gzip**, 0 `maplibre` in entry, 0 `pmtiles` in `sw.js`, Inter 600 preloaded, distinct `pwa-512.png` + `pwa-512-maskable.png`) |
-| Public routes Playwright + axe WCAG 2.2 AA (UXP-02, 05, 06, 07, 11, 12, 14, 15, 19) | PASS (0 axe violations across all 6 routes in dark & light themes at 360px & 1280px) |
+| Node 22 package unit suites (`@geo/api-client` + `@geo/maps`) | PASS (**49/49 tests**: 35 `@geo/api-client` + 14 `@geo/maps`) |
+| User bundle split & PWA icons (UXP-18, UXP-22) | PASS (entry **73,339 bytes gzip** / 73.34 kB < 204,800 bytes, `0` `maplibre` hits in entry, `0` `pmtiles` hits in `sw.js`, distinct `pwa-512.png` + `pwa-512-maskable.png`) |
+| Full live Playwright E2E + axe WCAG 2.2 AA matrix (9 specs, `mobile-360` & `laptop-1280`) | PASS (**118/118 tests**, 0 failed, 0 skipped; includes UXP-07 virtual WebAuthn recovery codes, UXP-11/16 503 vs offline, UXP-21 admin reload, UXP-22 manifest icons, all 9 live Admin screens, and mobile `AppShell` scroll fix) |
 | Compose soak (`make soak`) | PASS (all 6 containers healthy; `/healthz`, `/readyz`, `/metrics`, 401 guard, CAMARA sim, authenticated Redis TTL) |
 | Live `live_redis` tagged integration suite | PASS (`TestLiveRedisRequired`, `TestLiveLocationTTLContract`, `TestLiveTTLClampContract`) |
 | CAMARA production carrier | Disabled (simulator only — requires explicit carrier onboarding) |
-| iOS compile | Not run (Linux host; requires macOS runner) |
+| iOS compile (`ios-compile` on GitHub Actions `macos-15`) | PASS (`xcodebuild build-for-testing` for iOS Simulator passed in 1m23s on GitHub Actions) |
+
+## Go Throughput Benchmarks (`linux/amd64`, Intel Xeon 2.30GHz, `-benchmem -benchtime=250ms`)
+
+| Benchmark | ns/op | Throughput (approx.) | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkSignAndVerifyTelemetryFrame-2` | 10,208 | ~97,960 ops/s | 2,320 | 60 |
+| `BenchmarkHandleTelemetryLive-2` | 7,375 | ~135,590 ops/s | 1,632 | 14 |
+| `BenchmarkGeofenceEvalCircle-2` | 134.9 | ~7,412,900 ops/s | 0 | 0 |
+| `BenchmarkGeofenceEvalPolygon-2` (16v) | 296.7 | ~3,370,400 ops/s | 0 | 0 |
+| `BenchmarkConfidenceAssess-2` | 2,720 | ~367,650 ops/s | 1,576 | 18 |
 
 ## Branches
 
-- Consolidated remediation & UX completion branch: `cursor/complete-geo-sentinel-930d` (base: `develop`)
+- Prior consolidated remediation & UX completion (PR #54, merged to `develop` @ `d0b99ac`): `cursor/complete-geo-sentinel-930d`
+- Live ops, RLS persistence, retention CronJob, CI hardening & full Playwright E2E branch: `cursor/complete-live-ops-e2e-930d` (base: `develop`)

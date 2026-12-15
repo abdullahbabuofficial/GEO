@@ -703,38 +703,63 @@ export type AdminHealthResponse = AdminHealth;
 export interface AdminCarriers {
   mode: 'simulator' | 'provider';
   label_policy: string;
-  upstream_status?: 'ok' | 'degraded' | 'down' | 'unset';
+  upstream_status: string;
+  simulated?: boolean;
+  checked_at?: string;
 }
 
 export interface AdminMetrics {
   window_start: string;
   window_end: string;
-  ingest_points_per_sec?: number;
-  live_ws_clients?: number;
-  alert_rate_per_hour?: number;
-  webhook_failures?: number;
+  ingest_points_per_sec: number;
+  live_ws_clients: number;
+  live_devices_active?: number;
+  enrolled_devices_total?: number;
+  active_trips_total?: number;
+  alert_rate_per_hour: number;
+  webhook_events_accepted?: number;
+  webhook_failures: number;
+  uptime_seconds?: number;
 }
 
-export interface CamaraSubscription {
+export interface AdminSubscription {
   id: string;
-  owner_id: string;
-  device_id: string;
-  external_id?: string;
-  event_type?: string;
-  status: 'active' | 'paused' | 'revoked';
-  mode: 'simulator' | 'provider';
+  device_id?: string | null;
+  provider: string;
+  external_id?: string | null;
+  event_type: string;
+  status: string;
+  callback_url?: string | null;
+  simulated: boolean;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
 }
 
-export interface AdminCamaraEvent {
-  event_id: string;
-  received_at: string;
+export interface AdminSubscriptionCreateRequest {
+  device_id?: string;
   event_type: string;
-  subscription_id?: string;
-  duplicate: boolean;
-  mode?: 'simulator' | 'provider';
+  callback_url?: string;
+  provider?: string;
 }
+
+/** @deprecated Use AdminSubscription. */
+export type CamaraSubscription = AdminSubscription;
+
+export interface AdminCarrierEvent {
+  id: string;
+  event_id: string;
+  provider: string;
+  event_type: string;
+  device_id: string;
+  simulated: boolean;
+  accepted: boolean;
+  reason?: string;
+  observed_at: string;
+  created_at: string;
+}
+
+/** @deprecated Use AdminCarrierEvent. */
+export type AdminCamaraEvent = AdminCarrierEvent;
 
 export type AdminAuditChainStatus =
   | 'verified'
@@ -764,23 +789,35 @@ export interface AdminAuditPage {
   chain_status: AdminAuditChainStatus;
 }
 
-export interface BackupObject {
-  id: string;
-  created_at: string;
-  status: 'pending' | 'ready' | 'failed' | 'expired';
-  size_bytes?: number;
-  retention_until: string;
-  verified_at?: string;
+export interface AdminBackupEntry {
+  name: string;
+  size_bytes: number;
+  modified_at: string;
 }
 
-export interface AdminConfig {
+export interface AdminBackupsResponse {
+  backup_dir_configured?: boolean;
+  readable?: boolean;
+  retention_days?: number;
+  backups: AdminBackupEntry[];
+}
+
+/** @deprecated Use AdminBackupEntry. */
+export type BackupObject = AdminBackupEntry;
+
+export interface AdminConfigResponse {
   live_location_ttl_seconds: number;
   trip_retention_days: number;
   audit_retention_days: number;
   backup_retention_days: number;
-  camara_mode: 'simulator' | 'provider';
-  secrets_configured?: Record<string, boolean>;
+  camara_mode: string;
+  field_encryption_configured: boolean;
+  field_encryption_active?: boolean;
+  secrets_configured: Record<string, boolean>;
 }
+
+/** @deprecated Use AdminConfigResponse. */
+export type AdminConfig = AdminConfigResponse;
 
 // ---------------------------------------------------------------------------
 // Live WebSocket & Dual-Shape Telemetry Types (UX-3, UX-4, UX-10)
@@ -1310,16 +1347,34 @@ export function createApiClient(options: ApiClientOptions = {}) {
       subscriptions: async () => {
         const raw = await request<Record<string, unknown>>('/api/v1/admin/subscriptions');
         return {
-          subscriptions: normalizeList<CamaraSubscription>(raw, [
+          subscriptions: normalizeList<AdminSubscription>(raw, [
             'subscriptions',
             'items',
           ]),
         };
       },
-      events: async () => {
-        const raw = await request<Record<string, unknown>>('/api/v1/admin/events');
+      createSubscription: (body: AdminSubscriptionCreateRequest) =>
+        request<AdminSubscription>('/api/v1/admin/subscriptions', {
+          method: 'POST',
+          json: body,
+          idempotent: true,
+          csrf: true,
+        }),
+      deleteSubscription: (id: string) =>
+        request<void>(`/api/v1/admin/subscriptions/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          idempotent: true,
+          csrf: true,
+        }),
+      events: async (params?: { limit?: number }) => {
+        const q = new URLSearchParams();
+        if (params?.limit != null) q.set('limit', String(params.limit));
+        const qs = q.toString();
+        const raw = await request<Record<string, unknown>>(
+          `/api/v1/admin/events${qs ? `?${qs}` : ''}`,
+        );
         return {
-          events: normalizeList<AdminCamaraEvent>(raw, ['events', 'items']),
+          events: normalizeList<AdminCarrierEvent>(raw, ['events', 'items']),
         };
       },
       audit: (params?: { limit?: number; cursor?: string }) => {
@@ -1329,13 +1384,20 @@ export function createApiClient(options: ApiClientOptions = {}) {
         const qs = q.toString();
         return request<AdminAuditPage>(`/api/v1/admin/audit${qs ? `?${qs}` : ''}`);
       },
-      backups: async () => {
+      backups: async (): Promise<AdminBackupsResponse> => {
         const raw = await request<Record<string, unknown>>('/api/v1/admin/backups');
         return {
-          backups: normalizeList<BackupObject>(raw, ['backups', 'items']),
+          ...(typeof raw.backup_dir_configured === 'boolean'
+            ? { backup_dir_configured: raw.backup_dir_configured }
+            : {}),
+          ...(typeof raw.readable === 'boolean' ? { readable: raw.readable } : {}),
+          ...(typeof raw.retention_days === 'number'
+            ? { retention_days: raw.retention_days }
+            : {}),
+          backups: normalizeList<AdminBackupEntry>(raw, ['backups', 'items']),
         };
       },
-      config: () => request<AdminConfig>('/api/v1/admin/config'),
+      config: () => request<AdminConfigResponse>('/api/v1/admin/config'),
     },
   };
 }

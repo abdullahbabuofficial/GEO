@@ -94,6 +94,7 @@ func main() {
 	}
 
 	hub := NewLiveHub()
+	hub.SetRedis(rdb)
 
 	var geofences *GeofenceEvaluator
 	if dbPool != nil {
