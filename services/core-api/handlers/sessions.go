@@ -12,14 +12,13 @@ import (
 
 // TrackingSession is an in-memory live/trip session stub (not browser auth session).
 type TrackingSession struct {
-	ID        string     `json:"id"`
-	DeviceID  string     `json:"deviceId"`
-	OwnerID   string     `json:"ownerId"`
-	Recording bool       `json:"recording"`
-	Status    string     `json:"status"`
-	StartedAt time.Time  `json:"startedAt"`
-	EndedAt   *time.Time `json:"endedAt,omitempty"`
-	TripID    string     `json:"tripId,omitempty"`
+	DeviceID  string    `json:"device_id"`
+	OwnerID   string    `json:"owner_id,omitempty"`
+	Live      bool      `json:"live"`
+	Recording bool      `json:"recording"`
+	Status    string    `json:"status,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	TripID    string    `json:"trip_id,omitempty"`
 }
 
 var (
@@ -103,15 +102,26 @@ func (a *API) StartTrackingSession(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	ts := TrackingSession{
-		ID:        uuid.NewString(),
 		DeviceID:  req.DeviceID,
 		OwnerID:   sess.OwnerID,
+		Live:      true,
 		Recording: req.Recording,
 		Status:    "active",
 		StartedAt: now,
 	}
 	if req.Recording {
-		ts.TripID = uuid.NewString()
+		tripID := uuid.NewString()
+		ts.TripID = tripID
+		a.resources().PutTrip(Trip{
+			ID:             tripID,
+			OwnerID:        sess.OwnerID,
+			DeviceID:       req.DeviceID,
+			Status:         "recording",
+			StartedAt:      now,
+			PointCount:     0,
+			RetentionUntil: now.AddDate(0, 0, defaultTripRetentionDays),
+			CreatedAt:      now,
+		})
 	}
 	trackMu.Lock()
 	trackSess[req.DeviceID] = ts
@@ -140,6 +150,13 @@ func (a *API) PauseTrackingSession(w http.ResponseWriter, r *http.Request) {
 	}
 	ts.Status = "paused"
 	ts.Recording = false
+	ts.Live = true
+	if ts.TripID != "" {
+		if trip, ok := a.resources().GetTrip(sess.OwnerID, ts.TripID); ok {
+			trip.Status = "paused"
+			a.resources().PutTrip(trip)
+		}
+	}
 	trackSess[req.DeviceID] = ts
 	writeJSON(w, http.StatusOK, ts)
 }
@@ -165,8 +182,15 @@ func (a *API) StopTrackingSession(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	ts.Status = "stopped"
-	ts.EndedAt = &now
 	ts.Recording = false
+	ts.Live = false
+	if ts.TripID != "" {
+		if trip, ok := a.resources().GetTrip(sess.OwnerID, ts.TripID); ok {
+			trip.Status = "stopped"
+			trip.EndedAt = &now
+			a.resources().PutTrip(trip)
+		}
+	}
 	trackSess[req.DeviceID] = ts
 	writeJSON(w, http.StatusOK, ts)
 }

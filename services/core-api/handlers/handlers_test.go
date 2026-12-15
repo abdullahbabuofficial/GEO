@@ -156,6 +156,121 @@ func TestUnauthorizedLocationDenial(t *testing.T) {
 	ok := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, ok.Code)
 	require.Equal(t, "no-store", ok.Header().Get("Cache-Control"))
+	var liveBody map[string]any
+	require.NoError(t, json.Unmarshal(ok.Body.Bytes(), &liveBody))
+	points, okPoints := liveBody["points"].([]any)
+	require.True(t, okPoints)
+	require.Empty(t, points)
+	require.NotEmpty(t, liveBody["generated_at"])
+}
+
+func TestLiveLocationsEmptyWithoutRedis(t *testing.T) {
+	api, _, h := testAPI(t)
+	require.Nil(t, api.Redis)
+
+	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
+		"bootstrap_token": "bootstrap-secret-test",
+		"display_name":    "Owner",
+		"attestation":     map[string]any{},
+	}, nil)
+	cookie := sessionCookie(boot)
+	require.NotNil(t, cookie)
+
+	rr := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, rr.Code)
+	var body struct {
+		Points []any `json:"points"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Empty(t, body.Points)
+}
+
+func TestCreateGeofenceWithGeometry(t *testing.T) {
+	_, _, h := testAPI(t)
+	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
+		"bootstrap_token": "bootstrap-secret-test",
+		"display_name":    "Owner",
+		"attestation":     map[string]any{},
+	}, nil)
+	cookie := sessionCookie(boot)
+	require.NotNil(t, cookie)
+
+	radius := 150.0
+	rr := doJSON(t, h, http.MethodPost, "/api/v1/geofences", map[string]any{
+		"name":        "Home",
+		"description": "Primary place",
+		"center":      map[string]any{"latitude": 51.5, "longitude": -0.12},
+		"radius_m":    radius,
+		"triggers":    []string{"enter", "exit"},
+		"enabled":     true,
+	}, []*http.Cookie{cookie})
+	require.Equal(t, http.StatusCreated, rr.Code)
+
+	var g map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &g))
+	require.Equal(t, "Home", g["name"])
+	require.NotEmpty(t, g["id"])
+	require.NotEmpty(t, g["owner_id"])
+	geom, ok := g["geometry"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "Polygon", geom["type"])
+	coords, ok := geom["coordinates"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, coords)
+	require.Equal(t, radius, g["radius_m"])
+	center, ok := g["center"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 51.5, center["latitude"])
+
+	list := doJSON(t, h, http.MethodGet, "/api/v1/geofences", nil, []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, list.Code)
+	var listBody map[string]any
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &listBody))
+	geos, ok := listBody["geofences"].([]any)
+	require.True(t, ok)
+	require.Len(t, geos, 1)
+}
+
+func TestAlertAck(t *testing.T) {
+	api, _, h := testAPI(t)
+	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
+		"bootstrap_token": "bootstrap-secret-test",
+		"display_name":    "Owner",
+		"attestation":     map[string]any{},
+	}, nil)
+	cookie := sessionCookie(boot)
+	require.NotNil(t, cookie)
+
+	var me map[string]any
+	require.NoError(t, json.Unmarshal(boot.Body.Bytes(), &me))
+	ownerID, _ := me["ownerId"].(string)
+	if ownerID == "" {
+		ownerID, _ = me["owner_id"].(string)
+	}
+	if ownerID == "" {
+		// Resolve from session via devices/list path: seed with store owner from auth.
+		sess, err := api.Auth.ResolveSession(context.Background(), cookie.Value)
+		require.NoError(t, err)
+		ownerID = sess.OwnerID
+	}
+
+	alertID := "11111111-1111-1111-1111-111111111111"
+	api.Resources.SeedAlert(handlers.Alert{
+		ID:        alertID,
+		OwnerID:   ownerID,
+		Kind:      "geofence_enter",
+		Severity:  "warning",
+		Title:     "Entered Home",
+		Body:      "Device entered geofence",
+		CreatedAt: time.Now().UTC(),
+	})
+
+	ack := doJSON(t, h, http.MethodPost, "/api/v1/alerts/"+alertID+"/ack", nil, []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, ack.Code)
+	var al map[string]any
+	require.NoError(t, json.Unmarshal(ack.Body.Bytes(), &al))
+	require.Equal(t, alertID, al["id"])
+	require.NotNil(t, al["acked_at"])
 }
 
 func TestHealthEndpoints(t *testing.T) {

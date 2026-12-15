@@ -12,6 +12,10 @@ import (
 
 // NewRouter builds the core-api HTTP handler.
 func NewRouter(api *API, authSvc *auth.Service) http.Handler {
+	if api.Resources == nil {
+		api.Resources = NewResourceStore()
+	}
+
 	r := chi.NewRouter()
 	r.Use(chimw.RealIP)
 	r.Use(chimw.Recoverer)
@@ -67,6 +71,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 				r.Get("/", api.ListDevices)
 				r.Get("/{id}", api.GetDevice)
 				r.Post("/{id}/revoke", api.RevokeDevice)
+				r.Delete("/{id}", api.RevokeDevice)
 			})
 		})
 
@@ -77,18 +82,27 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Get("/devices/{id}", api.DeviceLocation)
 		})
 
+		r.Route("/trust", func(r chi.Router) {
+			r.Use(middleware.NoStore)
+			r.Use(middleware.RequireAuth)
+			r.Get("/", api.TrustAssessments)
+		})
+
 		r.Route("/geofences", func(r chi.Router) {
 			r.Use(middleware.RequireAuth)
 			r.Get("/", api.ListGeofences)
 			r.Post("/", api.CreateGeofence)
 			r.Get("/{id}", api.GetGeofence)
+			r.Patch("/{id}", api.UpdateGeofence)
 			r.Delete("/{id}", api.DeleteGeofence)
 		})
 
 		r.Route("/trips", func(r chi.Router) {
 			r.Use(middleware.RequireAuth)
 			r.Get("/", api.ListTrips)
+			r.Post("/", api.CreateTrip)
 			r.Get("/{id}", api.GetTrip)
+			r.Patch("/{id}", api.UpdateTrip)
 			r.Get("/{id}/points", api.TripPoints)
 			r.Delete("/{id}", api.DeleteTrip)
 		})
@@ -106,6 +120,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Get("/", api.ListConsents)
 			r.Put("/", api.UpsertConsent)
 			r.Get("/{purpose}", api.GetConsent)
+			r.Delete("/{purpose}", api.RevokeConsent)
 		})
 
 		r.Route("/admin", func(r chi.Router) {

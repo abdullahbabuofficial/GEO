@@ -4,10 +4,16 @@ import (
 	"context"
 	"crypto/subtle"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+func isProductionEnv() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("GEO_ENV")))
+	return env == "production" || env == "prod"
+}
 
 // Service is the auth domain service.
 type Service struct {
@@ -123,7 +129,12 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 	if st.Completed {
 		return nil, ErrAlreadySetup
 	}
+	// Empty bootstrap token is never valid. In production, refuse even mismatched
+	// attempts the same way so setup cannot be left open without a configured secret.
 	if s.BootstrapToken == "" || subtle.ConstantTimeCompare([]byte(req.BootstrapToken), []byte(s.BootstrapToken)) != 1 {
+		return nil, ErrInvalidBootstrap
+	}
+	if isProductionEnv() && len(s.BootstrapToken) < 16 {
 		return nil, ErrInvalidBootstrap
 	}
 	if req.DisplayName == "" {

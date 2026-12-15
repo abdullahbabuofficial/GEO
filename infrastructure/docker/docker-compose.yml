@@ -65,9 +65,12 @@ services:
       CORE_API_ADDR: ":8080"
     expose:
       - "8080"
-    # Distroless: HTTP probes via host curl / make soak (no shell in image).
     healthcheck:
-      disable: true
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
   ingest-gateway:
     <<: *go-service
@@ -85,7 +88,11 @@ services:
     expose:
       - "8081"
     healthcheck:
-      disable: true
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
   camara-bridge:
     <<: *go-service
@@ -110,9 +117,13 @@ services:
       redis:
         condition: service_healthy
       camara-simulator:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
-      disable: true
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
   camara-simulator:
     build:
@@ -127,9 +138,12 @@ services:
       CAMARA_SIM_WEBHOOK_SECRET: ${CAMARA_WEBHOOK_SECRET:-dev-webhook-secret}
     expose:
       - "8090"
-    # Distroless: host-side health via make soak / curl localhost:8090/healthz
     healthcheck:
-      disable: true
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     restart: unless-stopped
 
   nginx:

@@ -41,13 +41,13 @@ func main() {
 	}
 
 	gw := &Gateway{
-		Live:       NewLiveStore(rdb),
-		Trips:      NewMemoryTripStore(),
-		Recording:  NewRecordingRegistry(),
-		Hub:        NewLiveHub(),
-		DeviceAuth: NewDeviceAuth(deviceSecrets),
-		LiveAuth:   NewLiveClientAuth(liveTokens),
-		LiveTTL:    time.Duration(ttlSec) * time.Second,
+		Live:         NewLiveStore(rdb),
+		Trips:        NewMemoryTripStore(),
+		Recording:    NewRecordingRegistry(),
+		Hub:          NewLiveHub(),
+		DeviceAuth:   NewDeviceAuth(deviceSecrets),
+		LiveAuth:     NewLiveClientAuth(liveTokens),
+		LiveTTL:      time.Duration(ttlSec) * time.Second,
 		AllowOrigins: splitCSV(os.Getenv("GEO_RP_ORIGINS")),
 	}
 
