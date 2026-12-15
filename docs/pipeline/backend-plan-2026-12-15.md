@@ -6,22 +6,22 @@ Do not merge this work to `main`. Implement on branches off `develop`. No produc
 
 ## Issue index
 
-GitHub issues are labeled `backend` and `pipeline`. Numbers are filled after the issues exist.
+Issues were opened in P0 → P2 order. **Labels `backend` and `pipeline` were not applied.** `POST /repos/abdullahbabuofficial/GEO/labels` returns HTTP 403 `Resource not accessible by integration`, the labels do not exist, and this token also cannot edit, comment on, or close an issue after it is created. [#6](https://github.com/abdullahbabuofficial/GEO/issues/6) is a one-line stub from that probe. The canonical WP-01 issue is [#18](https://github.com/abdullahbabuofficial/GEO/issues/18).
 
 | ID | Severity | Issue | Title |
 |---|---|---|---|
-| WP-01 | P0 | _pending_ | Verify WebAuthn ceremonies and step-up |
-| WP-02 | P0 | _pending_ | Persist auth in Postgres and enforce RLS |
-| WP-03 | P0 | _pending_ | Enforce consents on live, trip, and CAMARA paths |
-| WP-04 | P0 | _pending_ | Durable trip storage and truthful acks |
-| WP-05 | P1 | _pending_ | Close the non-JSON CSRF gap and cookie flags |
-| WP-06 | P1 | _pending_ | Bind ingest auth to enrolled devices |
-| WP-07 | P1 | _pending_ | Reconcile OpenAPI and AsyncAPI with the handlers |
-| WP-08 | P1 | _pending_ | Align SQL, retention jobs, and migrations |
-| WP-09 | P1 | _pending_ | Evaluate geofences and emit alerts |
-| WP-10 | P1 | _pending_ | Make Helm and soak match the runtime |
-| WP-11 | P2 | _pending_ | Wire logs, metrics, traces, and the audit chain |
-| WP-12 | P2 | _pending_ | Webhook idempotency, shutdown, and input limits |
+| WP-01 | P0 | [#18](https://github.com/abdullahbabuofficial/GEO/issues/18) | Verify WebAuthn ceremonies and step-up |
+| WP-02 | P0 | [#7](https://github.com/abdullahbabuofficial/GEO/issues/7) | Persist auth in Postgres and enforce RLS |
+| WP-03 | P0 | [#8](https://github.com/abdullahbabuofficial/GEO/issues/8) | Enforce consents on live, trip, and CAMARA paths |
+| WP-04 | P0 | [#9](https://github.com/abdullahbabuofficial/GEO/issues/9) | Durable trip storage and truthful acks |
+| WP-05 | P1 | [#10](https://github.com/abdullahbabuofficial/GEO/issues/10) | Close the non-JSON CSRF gap and cookie flags |
+| WP-06 | P1 | [#11](https://github.com/abdullahbabuofficial/GEO/issues/11) | Bind ingest auth to enrolled devices |
+| WP-07 | P1 | [#12](https://github.com/abdullahbabuofficial/GEO/issues/12) | Reconcile OpenAPI and AsyncAPI with the handlers |
+| WP-08 | P1 | [#13](https://github.com/abdullahbabuofficial/GEO/issues/13) | Align SQL, retention jobs, and migrations |
+| WP-09 | P1 | [#14](https://github.com/abdullahbabuofficial/GEO/issues/14) | Evaluate geofences and emit alerts |
+| WP-10 | P1 | [#15](https://github.com/abdullahbabuofficial/GEO/issues/15) | Make Helm and soak match the runtime |
+| WP-11 | P2 | [#16](https://github.com/abdullahbabuofficial/GEO/issues/16) | Wire logs, metrics, traces, and the audit chain |
+| WP-12 | P2 | [#17](https://github.com/abdullahbabuofficial/GEO/issues/17) | Webhook idempotency, shutdown, and input limits |
 
 ## Dependency order
 
