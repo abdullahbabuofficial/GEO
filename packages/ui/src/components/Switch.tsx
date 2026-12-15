@@ -9,17 +9,22 @@ export const Switch = forwardRef<
   <SwitchPrimitive.Root
     ref={ref}
     className={cn(
-      'peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-border',
-      'bg-surface transition data-[state=checked]:bg-accent/30',
-      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+      'group peer relative inline-flex h-11 w-11 shrink-0 cursor-pointer items-center rounded-full',
       'disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}
   >
+    <span
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-1/2 h-6 -translate-y-1/2 rounded-full border border-border bg-surface transition-colors',
+        'group-data-[state=checked]:bg-accent/30',
+      )}
+    />
     <SwitchPrimitive.Thumb
       className={cn(
-        'pointer-events-none block h-5 w-5 translate-x-0.5 rounded-full bg-text-muted shadow transition',
+        'pointer-events-none relative z-10 block h-5 w-5 translate-x-0.5 rounded-full bg-text-muted shadow transition',
         'data-[state=checked]:translate-x-[1.35rem] data-[state=checked]:bg-accent',
       )}
     />

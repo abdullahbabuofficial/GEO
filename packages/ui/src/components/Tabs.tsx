@@ -28,7 +28,6 @@ export const TabsTrigger = forwardRef<
     className={cn(
       'inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm text-text-muted',
       'transition data-[state=active]:bg-surface-elevated data-[state=active]:text-text',
-      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
       className,
     )}
     {...props}
@@ -42,7 +41,7 @@ export const TabsContent = forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.Content
     ref={ref}
-    className={cn('mt-3 focus-visible:outline-none', className)}
+    className={cn('mt-3', className)}
     {...props}
   />
 ));
