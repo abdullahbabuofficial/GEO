@@ -2,12 +2,15 @@
 -- Single-owner auth: owners, WebAuthn credentials, recovery codes, sessions.
 
 CREATE TABLE IF NOT EXISTS owners (
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  display_name    TEXT NOT NULL,
-  email           TEXT,
-  bootstrap_used  BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  display_name            TEXT NOT NULL,
+  email                   TEXT,
+  bootstrap_used          BOOLEAN NOT NULL DEFAULT FALSE,
+  bootstrap_completed_at  TIMESTAMPTZ,
+  theme_preference        TEXT NOT NULL DEFAULT 'system',
+  settings                JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS owners_email_uidx

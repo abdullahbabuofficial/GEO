@@ -1,0 +1,51 @@
+# Local soak override — publish service ports on localhost without nginx/TLS.
+# Usage:
+#   sudo docker compose --env-file .env \
+#     -f infrastructure/docker/docker-compose.yml \
+#     -f infrastructure/docker/docker-compose.soak.yml up -d
+#
+# Ports: core-api 8080, ingest 8081, camara-bridge 8082, simulator 8090,
+#        postgres 5432, redis 6379.
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  core-api:
+    ports:
+      - "8080:8080"
+
+  ingest-gateway:
+    ports:
+      - "8081:8081"
+    environment:
+      # Hardcoded short TTL for soak Redis expiry checks (ignore .env 90s default).
+      LIVE_LOCATION_TTL_SECONDS: "3"
+      INGEST_DEVICE_SECRETS: ${INGEST_DEVICE_SECRETS:-soak-device:soak-secret}
+
+  camara-bridge:
+    ports:
+      - "8082:8082"
+
+  camara-simulator:
+    ports:
+      - "8090:8090"
+
+  # Exclude TLS reverse proxy so host :8080 can bind core-api directly.
+  nginx:
+    profiles: ["tls"]
+
+  # Optional observability — leave off the critical soak path.
+  otel-collector:
+    profiles: ["observability"]
+
+  prometheus:
+    profiles: ["observability"]
+
+  grafana:
+    profiles: ["observability"]

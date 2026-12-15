@@ -51,7 +51,7 @@ Legend: `[x]` done · `[ ]` pending
 - [x] CAMARA simulator + bridge webhook auth/dedup
 - [x] Privacy redaction helpers + location `no-store` middleware
 - [x] Go package tests green (`go test ./internal/... ./services/... ./simulators/... ./tests/integration/...`)
-- [ ] Full Postgres-backed soak with Compose stack (ops follow-up)
+- [x] Compose soak path (`make soak`, `scripts/soak.sh`, `docker-compose.soak.yml`) — auth store still partly memory-backed
 - [ ] Hardware FIDO2 physical-key UX polish
 
 ---

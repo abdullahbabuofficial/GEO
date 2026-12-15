@@ -45,6 +45,7 @@ apps/mobile/ios/DerivedData/
 
 # Docker / data
 infrastructure/docker/data/
+infrastructure/docker/docker-compose.override.yml
 *.sql.gz
 
 # Generated (keep committed stubs; ignore local codegen cache)

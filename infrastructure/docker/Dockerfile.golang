@@ -1,7 +1,9 @@
-# Multi-stage Go 1.23 build for GEO Sentinel services.
+# Multi-stage Go 1.23 build for GEO Sentinel services and simulators.
 # Usage:
 #   docker build -f infrastructure/docker/Dockerfile.golang \
-#     --build-arg SERVICE=core-api -t geo-sentinel/core-api .
+#     --build-arg PACKAGE=./services/core-api -t geo-sentinel/core-api .
+#   docker build -f infrastructure/docker/Dockerfile.golang \
+#     --build-arg PACKAGE=./simulators/camara -t geo-sentinel/camara-simulator .
 
 ARG GO_VERSION=1.23.4
 
@@ -15,20 +17,22 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 COPY . .
 
-ARG SERVICE=core-api
+# PACKAGE is the Go import path relative to module root (e.g. ./services/core-api).
+ARG PACKAGE=./services/core-api
 ENV CGO_ENABLED=0 GOOS=linux
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /out/service ./services/${SERVICE}
+    go build -trimpath -ldflags="-s -w" -o /out/service ${PACKAGE}
 
 FROM gcr.io/distroless/static-debian12:nonroot
 
-ARG SERVICE=core-api
-LABEL org.opencontainers.image.title="geo-sentinel-${SERVICE}" \
-      org.opencontainers.image.source="https://github.com/abdullahbabuofficial/GEO"
+ARG PACKAGE=./services/core-api
+LABEL org.opencontainers.image.title="geo-sentinel" \
+      org.opencontainers.image.source="https://github.com/abdullahbabuofficial/GEO" \
+      org.opencontainers.image.description="${PACKAGE}"
 
 COPY --from=builder /out/service /service
 
 USER nonroot:nonroot
-EXPOSE 8080
+EXPOSE 8080 8081 8082 8090
 ENTRYPOINT ["/service"]

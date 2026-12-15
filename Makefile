@@ -1,4 +1,4 @@
-.PHONY: bootstrap bootstrap-owner dev migrate simulate test e2e security verify fmt lint tidy versions help
+.PHONY: bootstrap bootstrap-owner dev migrate simulate soak test e2e security verify fmt lint tidy versions help
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 # Prefer pinned Go 1.23; allow toolchain download when host go is older
@@ -11,14 +11,20 @@ else
   GO ?= go
 endif
 PNPM ?= pnpm
-COMPOSE ?= docker compose -f infrastructure/docker/docker-compose.yml
+DOCKER ?= sudo docker
+ENV_FILE ?= $(ROOT)/.env
+COMPOSE_FILE := infrastructure/docker/docker-compose.yml
+COMPOSE_SOAK_FILE := infrastructure/docker/docker-compose.soak.yml
+COMPOSE ?= $(DOCKER) compose --env-file $(ENV_FILE) -f $(COMPOSE_FILE)
+COMPOSE_SOAK ?= $(COMPOSE) -f $(COMPOSE_SOAK_FILE)
 
 help:
 	@echo "GEO Sentinel targets:"
 	@echo "  make bootstrap       Install toolchains deps and validate compose"
 	@echo "  make bootstrap-owner Generate one-time owner bootstrap token"
-	@echo "  make dev             Start local stack"
+	@echo "  make dev             Start local stack (add --profile tls for nginx)"
 	@echo "  make migrate         Apply database migrations"
+	@echo "  make soak            Start deps+services (no TLS), migrate, curl healthz, run soak script"
 	@echo "  make simulate        Start device + CAMARA simulators"
 	@echo "  make test            Unit and integration tests"
 	@echo "  make e2e             Playwright e2e"
@@ -30,7 +36,7 @@ versions:
 	@$(GO) version
 	@node -v
 	@$(PNPM) -v || true
-	@docker --version || true
+	@$(DOCKER) --version || true
 	@$(COMPOSE) version || true
 
 bootstrap:
@@ -41,7 +47,7 @@ bootstrap:
 	@$(PNPM) -v
 	@if [ -f pnpm-lock.yaml ] || [ -f package.json ]; then $(PNPM) install; fi
 	@$(GO) mod download || true
-	@if command -v docker >/dev/null 2>&1; then $(COMPOSE) config -q; else echo "WARN: docker not installed; compose validation skipped"; fi
+	@if command -v docker >/dev/null 2>&1; then $(COMPOSE) -f $(COMPOSE_SOAK_FILE) config -q; else echo "WARN: docker not installed; compose validation skipped"; fi
 	@echo "==> Bootstrap complete"
 
 bootstrap-owner:
@@ -53,13 +59,36 @@ bootstrap-owner:
 	  echo "Set GEO_OWNER_BOOTSTRAP_TOKEN=$$TOKEN in your .env"
 
 dev:
-	$(COMPOSE) up --build
+	$(COMPOSE) --profile tls up --build
 
 migrate:
-	@$(GO) run ./scripts/migrate.go up
+	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
+	@set -a; . $(ENV_FILE); set +a; \
+	  $(GO) run ./scripts/migrate.go up
 
 simulate:
-	$(COMPOSE) up camara-simulator device-simulator
+	$(COMPOSE_SOAK) up --build camara-simulator device-simulator
+
+# Local HTTP soak without nginx/TLS. Publishes 8080/8081/8082/8090/5432/6379.
+soak:
+	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
+	@echo "==> starting postgres + redis"
+	@$(COMPOSE_SOAK) up -d postgres redis
+	@echo "==> waiting for postgres/redis healthy"
+	@for i in $$(seq 1 60); do \
+	  $(COMPOSE_SOAK) exec -T postgres pg_isready -U $${POSTGRES_USER:-geo} -d $${POSTGRES_DB:-geo_sentinel} >/dev/null 2>&1 \
+	    && $(COMPOSE_SOAK) exec -T redis redis-cli ping 2>/dev/null | grep -q PONG \
+	    && break; \
+	  sleep 1; \
+	  if [ $$i -eq 60 ]; then echo "deps not healthy" >&2; exit 1; fi; \
+	done
+	@echo "==> migrate"
+	@$(MAKE) migrate
+	@echo "==> build/start core services + camara simulator"
+	@$(COMPOSE_SOAK) up -d --build core-api ingest-gateway camara-bridge camara-simulator
+	@echo "==> healthz + API soak"
+	@chmod +x scripts/soak.sh
+	@./scripts/soak.sh
 
 test:
 	@$(GO) test ./...
