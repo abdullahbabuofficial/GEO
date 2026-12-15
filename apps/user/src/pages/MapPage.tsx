@@ -339,19 +339,27 @@ export function MapPage() {
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();
-    if (!map || !hasAnyFix) return;
+    if (!map || !loc.fix) return;
+    map.flyTo({
+      center: [loc.fix.longitude, loc.fix.latitude],
+      zoom: 13,
+      essential: true,
+    });
+  }, [loc.fix]);
+
+  useEffect(() => {
+    const map = mapRef.current?.getMap?.();
+    if (!map || loc.fix || !hasAnyFix) return;
     const center = map.getCenter();
     const stillAtEmptyView =
       map.getZoom() <= 2.5 && Math.abs(center.lng) < 0.01 && Math.abs(center.lat) < 0.01;
-    // Browser fixes keep following. A map created for the empty world view also
-    // jumps once when the first remote device point arrives.
-    if (!loc.fix && !stillAtEmptyView) return;
+    if (!stillAtEmptyView) return;
     map.flyTo({
       center: [lon, lat],
       zoom: 13,
       essential: true,
     });
-  }, [loc.fix, lon, lat, hasAnyFix, mapReadyTick]);
+  }, [hasAnyFix, lon, lat, loc.fix, mapReadyTick]);
 
   // UXP-10: single subtle marker opacity pulse on live.update arrival (suppressed under reduced motion).
   useEffect(() => {

@@ -476,7 +476,7 @@ func (a *API) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
 		if err := a.Store.RevokeSession(r.Context(), sess.ID); err != nil {
-			writeError(w, auth.MapStoreError(err))
+			writeError(w, auth.AsUnavailable(err))
 			return
 		}
 		a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.logout", "session", sess.ID, nil)

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -61,10 +62,16 @@ func isDatabaseFailure(err error) bool {
 	return false
 }
 
-// MapStoreError maps a missing row to unauthorized and a database failure to
-// ErrDBUnavailable so HTTP handlers can return 503.
-func MapStoreError(err error) error {
-	return lookupAuthErr(err)
+// AsUnavailable returns ErrDBUnavailable when err is a database outage.
+// Every other error is returned unchanged.
+func AsUnavailable(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrDBUnavailable) || isDatabaseFailure(err) {
+		return fmt.Errorf("%w: %v", ErrDBUnavailable, err)
+	}
+	return err
 }
 
 // lookupAuthErr maps a missing row to 401 and a database failure to 503.
