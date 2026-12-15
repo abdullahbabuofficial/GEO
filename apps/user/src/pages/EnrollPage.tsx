@@ -67,6 +67,7 @@ export function EnrollPage() {
   const [startedPlatform, setStartedPlatform] = useState<Platform | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
   const shownToken = useRef<string | null>(null);
   shownToken.current = enrollment?.enrollmentToken ?? null;
 
@@ -104,6 +105,7 @@ export function EnrollPage() {
     },
     onSuccess: ({ device, token }) => {
       if (shownToken.current !== token) return;
+      setConfirmedToken(token);
       setStatus(`Simulator ${device.label || 'device'} is now ${device.status || 'active'}.`);
       setError(null);
     },
@@ -213,7 +215,9 @@ export function EnrollPage() {
           >
             Copy token
           </Button>
-          {startedPlatform === 'simulator' && enrollment ? (
+          {startedPlatform === 'simulator' &&
+          enrollment &&
+          confirmedToken !== enrollment.enrollmentToken ? (
             <Button
               variant="secondary"
               disabled={confirmMut.isPending || startMut.isPending}
