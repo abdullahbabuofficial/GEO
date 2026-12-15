@@ -124,11 +124,9 @@ func TestResolveClientIPTrustsProxyHop(t *testing.T) {
 }
 
 func TestUnresolvedProxyHostDoesNotTrustEveryone(t *testing.T) {
-	set := newTrustedProxies("", "nginx")
-	set.lookup = func(context.Context, string) ([]string, error) {
+	set := newTrustedProxiesLookup("", "nginx", time.Millisecond, func(context.Context, string) ([]string, error) {
 		return nil, errors.New("no such host")
-	}
-	set.refresh()
+	})
 	if nets := set.current(); len(nets) != 0 {
 		t.Fatalf("unresolved nginx trusted %d networks", len(nets))
 	}
@@ -141,11 +139,9 @@ func TestUnresolvedProxyHostDoesNotTrustEveryone(t *testing.T) {
 }
 
 func TestSeveralProxyAddressesDoNotTrustEveryone(t *testing.T) {
-	set := newTrustedProxies("", "nginx")
-	set.lookup = func(context.Context, string) ([]string, error) {
+	set := newTrustedProxiesLookup("", "nginx", time.Millisecond, func(context.Context, string) ([]string, error) {
 		return []string{"10.1.1.1", "10.2.2.2", "2001:db8::1"}, nil
-	}
-	set.refresh()
+	})
 	for _, network := range set.current() {
 		ones, bits := network.Mask.Size()
 		if ones != bits {
@@ -169,11 +165,9 @@ func TestSeveralProxyAddressesDoNotTrustEveryone(t *testing.T) {
 }
 
 func TestRequestCannotAddTrustedProxyAddress(t *testing.T) {
-	set := newTrustedProxies("", "nginx")
-	set.lookup = func(context.Context, string) ([]string, error) {
+	set := newTrustedProxiesLookup("", "nginx", time.Millisecond, func(context.Context, string) ([]string, error) {
 		return []string{"10.1.1.1"}, nil
-	}
-	set.refresh()
+	})
 	before := len(set.current())
 	req := httptestRequest("203.0.113.9:9")
 	req.Host = "203.0.113.9"
