@@ -514,6 +514,13 @@ test.describe("Admin interactive E2E user journeys", () => {
         .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
         .toBe("dark");
 
+      // Crossing lg breakpoint (e.g. rotating tablet to landscape) auto-closes the drawer
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(drawer).toBeHidden();
+      await page.setViewportSize({ width: vw, height: 740 });
+      await menuBtn.click();
+      await expect(drawer).toBeVisible();
+
       // Navigating from drawer closes the Sheet automatically
       await mobileNav.getByRole("link", { name: "Subscriptions" }).click();
       await expect(page).toHaveURL(/\/admin\/subscriptions$/);

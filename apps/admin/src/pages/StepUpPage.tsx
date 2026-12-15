@@ -148,11 +148,11 @@ export function StepUpPage() {
       }
       queryClient.setQueryData<AuthMeResult | undefined>(['auth', 'me'], (prev) => {
         if (prev && isAuthMe(prev)) {
-          return { ...prev, step_up_active: true };
+          return { ...prev, step_up_active: true, step_up_expires_at: undefined };
         }
         return prev;
       });
-      setStepUpOk(true);
+      setStepUpOk(true, null);
       void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       navigate(from, { replace: true });
     },

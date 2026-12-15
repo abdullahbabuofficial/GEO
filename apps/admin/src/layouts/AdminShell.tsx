@@ -273,6 +273,19 @@ export function AdminShell() {
     setDrawerOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleBreakpoint = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (e.matches) {
+        setDrawerOpen(false);
+      }
+    };
+    handleBreakpoint(mq);
+    mq.addEventListener('change', handleBreakpoint);
+    return () => mq.removeEventListener('change', handleBreakpoint);
+  }, []);
+
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: () => api.auth.me(),
