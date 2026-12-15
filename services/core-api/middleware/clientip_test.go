@@ -25,54 +25,93 @@ func TestNoProxyHostsKeepsStaticList(t *testing.T) {
 	}
 }
 
-func TestFailedProxyLookupKeepsLastAddress(t *testing.T) {
-	set := newTrustedProxies("", "nginx")
-	set.lookup = func(context.Context, string) ([]string, error) {
+func TestProxyHostResolvedBeforeFirstRequest(t *testing.T) {
+	set := newTrustedProxiesLookup("", "nginx", 20*time.Millisecond, func(context.Context, string) ([]string, error) {
 		return []string{"10.8.8.8"}, nil
+	})
+	req := httptestRequest("10.8.8.8:80")
+	req.Header.Set("X-Forwarded-For", "198.51.100.8")
+	if got := resolveClientIP(req, set.current()); got != "198.51.100.8" {
+		t.Fatalf("first request did not trust the resolved proxy: %s", got)
 	}
-	set.refresh()
-	set.mu.Lock()
-	set.until = time.Time{}
-	set.mu.Unlock()
+}
+
+func TestFailedProxyLookupKeepsLastAddress(t *testing.T) {
+	set := newTrustedProxiesLookup("", "nginx", 20*time.Millisecond, func(context.Context, string) ([]string, error) {
+		return []string{"10.8.8.8"}, nil
+	})
 	set.lookup = func(context.Context, string) ([]string, error) {
 		return nil, errors.New("dns")
 	}
 	set.refresh()
-	nets := set.current()
-	want := net.ParseIP("10.8.8.8")
-	found := false
-	for _, network := range nets {
-		if network.Contains(want) {
-			found = true
-		}
-	}
-	if !found {
+	if !containsIP(set.current(), "10.8.8.8") {
 		t.Fatal("failed lookup cleared the last nginx address")
 	}
 }
 
-func TestCurrentDoesNotBlockOnLookup(t *testing.T) {
-	set := newTrustedProxies("10.9.9.9", "nginx")
-	blocked := make(chan struct{})
-	set.lookup = func(ctx context.Context, _ string) ([]string, error) {
-		select {
-		case <-ctx.Done():
+func TestSlowProxyDoesNotDropLaterHost(t *testing.T) {
+	set := newTrustedProxiesLookup("", "slow,fast", 20*time.Millisecond, func(_ context.Context, host string) ([]string, error) {
+		if host == "slow" {
+			return []string{"10.1.1.1"}, nil
+		}
+		return []string{"10.2.2.2"}, nil
+	})
+	set.lookup = func(ctx context.Context, host string) ([]string, error) {
+		if host == "slow" {
+			<-ctx.Done()
 			return nil, ctx.Err()
-		case <-blocked:
-			return []string{"10.4.4.4"}, nil
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return []string{"10.3.3.3"}, nil
 	}
-	done := make(chan int, 1)
-	go func() { done <- len(set.current()) }()
+	set.refresh()
+	nets := set.current()
+	if !containsIP(nets, "10.1.1.1") || !containsIP(nets, "10.3.3.3") {
+		t.Fatal("partial lookup dropped a proxy address")
+	}
+	set.mu.Lock()
+	retry := time.Until(set.until)
+	set.mu.Unlock()
+	if retry > 2*time.Second {
+		t.Fatal("partial lookup was cached for the success interval")
+	}
+}
+
+func TestCurrentDoesNotBlockOnLookup(t *testing.T) {
+	set := newTrustedProxiesLookup("10.9.9.9", "nginx", 20*time.Millisecond, func(context.Context, string) ([]string, error) {
+		return []string{"10.4.4.4"}, nil
+	})
+	set.mu.Lock()
+	set.until = time.Time{}
+	set.mu.Unlock()
+	blocked := make(chan struct{})
+	defer close(blocked)
+	set.lookup = func(context.Context, string) ([]string, error) {
+		<-blocked
+		return []string{"10.5.5.5"}, nil
+	}
+	done := make(chan []*net.IPNet, 1)
+	go func() { done <- set.current() }()
 	select {
-	case n := <-done:
-		if n != 1 {
-			t.Fatalf("current returned %d nets", n)
+	case nets := <-done:
+		if !containsIP(nets, "10.4.4.4") {
+			t.Fatal("refresh dropped the last proxy address")
 		}
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(50 * time.Millisecond):
 		t.Fatal("current blocked on DNS")
 	}
-	close(blocked)
+}
+
+func containsIP(nets []*net.IPNet, raw string) bool {
+	ip := net.ParseIP(raw)
+	for _, network := range nets {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestResolveClientIPTrustsProxyHop(t *testing.T) {

@@ -17,6 +17,8 @@ import (
 // GEO_TRUSTED_PROXY_HOSTS (Compose sets this to nginx). A header from any
 // other peer is ignored.
 func TrustedRealIP(next http.Handler) http.Handler {
+	// Resolve proxy hostnames once, before the handler is served, so the
+	// first request already knows nginx. Later refreshes stay off this path.
 	proxies := newTrustedProxies(os.Getenv("GEO_TRUSTED_PROXIES"), os.Getenv("GEO_TRUSTED_PROXY_HOSTS"))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ip := resolveClientIP(r, proxies.current()); ip != "" {
@@ -74,17 +76,22 @@ func peerIP(remoteAddr string) string {
 }
 
 type trustedProxies struct {
-	static []*net.IPNet
-	hosts  []string
-	lookup func(context.Context, string) ([]string, error)
+	static  []*net.IPNet
+	hosts   []string
+	lookup  func(context.Context, string) ([]string, error)
+	timeout time.Duration
 
 	mu         sync.Mutex
-	resolved   []*net.IPNet
+	byHost     map[string][]*net.IPNet
 	until      time.Time
 	refreshing atomic.Bool
 }
 
 func newTrustedProxies(cidrs, hosts string) *trustedProxies {
+	return newTrustedProxiesLookup(cidrs, hosts, 200*time.Millisecond, net.DefaultResolver.LookupHost)
+}
+
+func newTrustedProxiesLookup(cidrs, hosts string, timeout time.Duration, lookup func(context.Context, string) ([]string, error)) *trustedProxies {
 	var names []string
 	for _, host := range strings.Split(hosts, ",") {
 		if host = strings.TrimSpace(host); host != "" {
@@ -92,13 +99,17 @@ func newTrustedProxies(cidrs, hosts string) *trustedProxies {
 		}
 	}
 	set := &trustedProxies{
-		static: parseTrustedProxies(cidrs),
-		hosts:  names,
-		lookup: net.DefaultResolver.LookupHost,
+		static:  parseTrustedProxies(cidrs),
+		hosts:   names,
+		lookup:  lookup,
+		timeout: timeout,
+		byHost:  map[string][]*net.IPNet{},
 	}
 	if len(names) == 0 {
 		set.until = time.Now().Add(24 * time.Hour)
+		return set
 	}
+	set.refresh()
 	return set
 }
 
@@ -108,7 +119,7 @@ func (t *trustedProxies) current() []*net.IPNet {
 	}
 	t.mu.Lock()
 	fresh := time.Now().Before(t.until)
-	out := append(append([]*net.IPNet{}, t.static...), t.resolved...)
+	out := t.snapshotLocked()
 	t.mu.Unlock()
 	if !fresh && t.refreshing.CompareAndSwap(false, true) {
 		go func() {
@@ -119,39 +130,62 @@ func (t *trustedProxies) current() []*net.IPNet {
 	return out
 }
 
+func (t *trustedProxies) snapshotLocked() []*net.IPNet {
+	out := append([]*net.IPNet{}, t.static...)
+	for _, host := range t.hosts {
+		out = append(out, t.byHost[host]...)
+	}
+	return out
+}
+
 func (t *trustedProxies) refresh() {
 	t.mu.Lock()
 	hosts := append([]string(nil), t.hosts...)
 	lookup := t.lookup
+	timeout := t.timeout
 	t.mu.Unlock()
 	if lookup == nil {
 		lookup = net.DefaultResolver.LookupHost
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	var next []*net.IPNet
-	okN := 0
+	if timeout <= 0 {
+		timeout = 200 * time.Millisecond
+	}
+	type resolvedHost struct {
+		host string
+		nets []*net.IPNet
+	}
+	var updated []resolvedHost
+	failed := 0
 	for _, host := range hosts {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		ips, err := lookup(ctx, host)
+		cancel()
 		if err != nil {
+			failed++
 			continue
 		}
-		okN++
+		var nets []*net.IPNet
 		for _, raw := range ips {
 			if ip := net.ParseIP(raw); ip != nil {
-				next = append(next, ipNet(ip))
+				nets = append(nets, ipNet(ip))
 			}
 		}
+		updated = append(updated, resolvedHost{host: host, nets: nets})
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if okN > 0 {
-		t.resolved = next
+	if t.byHost == nil {
+		t.byHost = map[string][]*net.IPNet{}
+	}
+	for _, item := range updated {
+		t.byHost[item.host] = item.nets
+	}
+	if failed == 0 {
 		t.until = time.Now().Add(30 * time.Second)
 		return
 	}
-	// Keep the last good addresses. A miss must not replace them with nothing,
-	// and it must be retried soon instead of cached for the success interval.
+	// A miss keeps that host's last addresses and is retried soon. A sibling
+	// that resolved is kept, and is not cached as if every host succeeded.
 	t.until = time.Now().Add(time.Second)
 }
 
