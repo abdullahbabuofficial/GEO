@@ -55,3 +55,6 @@ infrastructure/docker/docker-compose.override.yml
 # Logs
 *.log
 logs/
+
+# Owner-hosted basemap packs. Do not commit country or regional archives.
+*.pmtiles

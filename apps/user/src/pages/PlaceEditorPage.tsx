@@ -19,8 +19,10 @@ export function PlaceEditorPage() {
   const [mapInstance, setMapInstance] = useState<Map | null>(null);
   const [name, setName] = useState('Home');
   const [radiusM, setRadiusM] = useState(150);
-  const [coords, setCoords] = useState('37.7749, -122.4194');
+  const [coords, setCoords] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const saveLock = useRef(false);
+  const [saveLocked, setSaveLocked] = useState(false);
 
   const createMut = useMutation({
     mutationFn: async () => {
@@ -67,8 +69,8 @@ export function PlaceEditorPage() {
           <LazyMapView
             ref={mapRef}
             className="absolute inset-0"
-            center={[-122.4194, 37.7749]}
-            zoom={12}
+            center={[0, 0]}
+            zoom={2}
             onReady={(map) => setMapInstance(map)}
           />
           <GeofenceDraw
@@ -109,19 +111,29 @@ export function PlaceEditorPage() {
               className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
               value={coords}
               onChange={(e) => setCoords(e.target.value)}
+              placeholder="latitude, longitude"
               aria-label="Center coordinates"
             />
           </label>
           {formError ? <p className="text-sm text-critical">{formError}</p> : null}
           <div className="flex gap-2">
             <Button
-              disabled={createMut.isPending}
+              disabled={createMut.isPending || saveLocked}
+              aria-busy={createMut.isPending || saveLocked}
               onClick={() => {
+                if (saveLock.current || createMut.isPending) return;
+                saveLock.current = true;
+                setSaveLocked(true);
                 setFormError(null);
-                createMut.mutate();
+                createMut.mutate(undefined, {
+                  onSettled: () => {
+                    saveLock.current = false;
+                    setSaveLocked(false);
+                  },
+                });
               }}
             >
-              {createMut.isPending ? 'Saving…' : 'Save place'}
+              {createMut.isPending || saveLocked ? 'Saving…' : 'Save place'}
             </Button>
             <Button asChild variant="secondary">
               <Link to={APP_ROUTES.places}>Cancel</Link>
