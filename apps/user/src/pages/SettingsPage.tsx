@@ -10,7 +10,7 @@ import {
   isAuthMe,
   type ThemePreference,
 } from '@geo/api-client';
-import { Button, Switch, useToast } from '@geo/ui';
+import { Button, Switch, useTheme, useToast } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const schema = z.object({
@@ -24,6 +24,7 @@ type FormValues = z.infer<typeof schema>;
 
 export function SettingsPage() {
   const toast = useToast();
+  const { setTheme } = useTheme();
   const qc = useQueryClient();
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
@@ -60,16 +61,19 @@ export function SettingsPage() {
   }, [me, reset, settings.alert_email, settings.quiet_hours]);
 
   const saveM = useMutation({
-    mutationFn: (values: FormValues) =>
-      api.auth.updateProfile({
+    mutationFn: async (values: FormValues) => {
+      await api.auth.updateProfile({
         display_name: values.displayName,
         theme_preference: values.theme,
         settings: {
           alert_email: values.alertEmail,
           quiet_hours: values.quietHours,
         },
-      }),
-    onSuccess: () => {
+      });
+      return values;
+    },
+    onSuccess: (values) => {
+      setTheme(values.theme);
       void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
       toast.push({ title: 'Saved', description: 'Preferences updated.', tone: 'success' });
     },

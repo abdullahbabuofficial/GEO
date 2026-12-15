@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -16,13 +16,18 @@ import {
   serializeAttestation,
   type AuthSetupResponse,
 } from '@geo/api-client';
-import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
+import { PUBLIC_ROUTES, resolvePostAuthDestination, safeReturnPath } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const schema = z.object({
-  bootstrapToken: z.string().min(8, 'Enter your one-time setup token'),
-  displayName: z.string().min(2, 'Display name must be at least 2 characters'),
+  bootstrapToken: z.string().trim().min(8, 'Enter your one-time setup token'),
+  displayName: z.string().trim().min(2, 'Display name must be at least 2 characters'),
+  friendlyName: z
+    .string()
+    .trim()
+    .max(64, 'Passkey label must be 64 characters or fewer')
+    .optional(),
 });
 
 type Values = z.infer<typeof schema>;
@@ -68,6 +73,13 @@ function describeSetupError(err: unknown): ErrorState {
         message: 'Passkey registration was cancelled or timed out. Try again when ready.',
       };
     }
+    if (err.name === 'SecurityError') {
+      return {
+        kind: 'error',
+        message:
+          'Origin or relying party check failed. Access GEO Sentinel over HTTPS (such as your Tailscale HTTPS URL or https://localhost:8443).',
+      };
+    }
     return {
       kind: 'error',
       message: err.message || 'Your authenticator could not create a passkey. Try again.',
@@ -81,12 +93,18 @@ function describeSetupError(err: unknown): ErrorState {
 
 export function SetupPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [submitError, setSubmitError] = useState<ErrorState | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [setupResult, setSetupResult] = useState<AuthSetupResponse | null>(null);
   const [codesStored, setCodesStored] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [showToken, setShowToken] = useState(false);
+  const nextSafe = safeReturnPath(params.get('next'));
+  const nextQuery = nextSafe ? `?next=${encodeURIComponent(nextSafe)}` : '';
+  const destination = resolvePostAuthDestination(nextSafe);
+  const insecureContext = typeof window !== 'undefined' && !window.isSecureContext;
 
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
@@ -104,14 +122,18 @@ export function SetupPage() {
     mutationFn: async (values: Values) => {
       if (
         typeof window === 'undefined' ||
+        !window.isSecureContext ||
         !window.PublicKeyCredential ||
         !navigator.credentials?.create
       ) {
-        throw new Error('Passkey setup requires a passkey-capable browser in a secure context.');
+        throw new Error(
+          'Passkey setup requires a passkey-capable browser in a secure HTTPS context.',
+        );
       }
 
       const bootstrapToken = values.bootstrapToken.trim();
       const displayName = values.displayName.trim();
+      const friendlyName = values.friendlyName?.trim() || 'Primary passkey';
 
       setStatus('Preparing passkey setup…');
       const creationOptions = await api.auth.setupOptions({
@@ -136,7 +158,7 @@ export function SetupPage() {
         bootstrapToken,
         ceremonyId: creationOptions.ceremonyId,
         displayName,
-        friendlyName: 'Primary passkey',
+        friendlyName,
         attestation,
       });
     },
@@ -320,8 +342,8 @@ export function SetupPage() {
                 aria-hidden="true"
                 className={
                   codesStored
-                    ? 'pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded border border-accent bg-accent text-on-accent transition'
-                    : 'pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded border border-text-muted bg-surface transition peer-hover:border-accent'
+                    ? 'pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded border border-accent bg-accent text-on-accent transition peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-bg'
+                    : 'pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded border border-text-muted bg-surface transition peer-hover:border-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-bg'
                 }
               >
                 {codesStored ? (
@@ -352,9 +374,9 @@ export function SetupPage() {
               disabled={!codesStored}
               onClick={() => {
                 if (setupResult.sessionId) {
-                  window.location.assign(resolveUserAppURL());
+                  window.location.assign(destination);
                 } else {
-                  navigate(PUBLIC_ROUTES.login);
+                  navigate(`${PUBLIC_ROUTES.login}${nextQuery}`);
                 }
               }}
             >
@@ -428,24 +450,53 @@ export function SetupPage() {
               </div>
             ) : null}
 
-            <label className="block text-sm">
-              <span className="text-text-muted">One-time setup token</span>
-              <input
-                className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
-                placeholder="Enter your one-time setup token"
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                aria-invalid={Boolean(errors.bootstrapToken)}
-                aria-describedby={errors.bootstrapToken ? 'setup-bootstrap-error' : undefined}
-                {...register('bootstrapToken')}
-              />
+            {insecureContext ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+              >
+                <p className="font-medium">Secure HTTPS context required</p>
+                <p className="mt-1 text-text">
+                  WebAuthn passkey registration requires HTTPS (or localhost). Open GEO Sentinel over
+                  Tailscale HTTPS or https://localhost:8443.
+                </p>
+              </div>
+            ) : null}
+
+            <div className="block text-sm">
+              <label htmlFor="setup-bootstrap-token" className="text-text-muted">
+                One-time setup token
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id="setup-bootstrap-token"
+                  type={showToken ? 'text' : 'password'}
+                  className="min-h-11 min-w-0 flex-1 rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+                  placeholder="Enter your one-time setup token"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errors.bootstrapToken)}
+                  aria-describedby={errors.bootstrapToken ? 'setup-bootstrap-error' : undefined}
+                  {...register('bootstrapToken')}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 shrink-0 px-3 text-xs"
+                  aria-pressed={showToken}
+                  onClick={() => setShowToken((v) => !v)}
+                >
+                  {showToken ? 'Hide' : 'Show'}
+                </Button>
+              </div>
               {errors.bootstrapToken ? (
                 <span id="setup-bootstrap-error" className="mt-1 block text-xs text-critical">
                   {errors.bootstrapToken.message}
                 </span>
               ) : null}
-            </label>
+            </div>
 
             <label className="block text-sm">
               <span className="text-text-muted">Display name</span>
@@ -464,6 +515,23 @@ export function SetupPage() {
               ) : null}
             </label>
 
+            <label className="block text-sm">
+              <span className="text-text-muted">Passkey label (optional)</span>
+              <input
+                className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
+                placeholder="Primary passkey (e.g., Touch ID / YubiKey)"
+                autoComplete="off"
+                aria-invalid={Boolean(errors.friendlyName)}
+                aria-describedby={errors.friendlyName ? 'setup-friendly-name-error' : undefined}
+                {...register('friendlyName')}
+              />
+              {errors.friendlyName ? (
+                <span id="setup-friendly-name-error" className="mt-1 block text-xs text-critical">
+                  {errors.friendlyName.message}
+                </span>
+              ) : null}
+            </label>
+
             {status ? (
               <p role="status" aria-live="polite" className="text-sm text-text-muted">
                 {status}
@@ -471,12 +539,16 @@ export function SetupPage() {
             ) : null}
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button type="submit" className="min-h-11" disabled={setupMut.isPending}>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={setupMut.isPending || insecureContext}
+              >
                 {setupMut.isPending ? 'Creating…' : 'Create owner & register passkey'}
               </Button>
               <Link
                 className="inline-flex min-h-11 items-center text-sm text-accent underline-offset-2 hover:underline"
-                to={PUBLIC_ROUTES.login}
+                to={`${PUBLIC_ROUTES.login}${nextQuery}`}
               >
                 Already set up? Sign in
               </Link>

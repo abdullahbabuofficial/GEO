@@ -1092,6 +1092,11 @@ func (p *PostgresStore) AppendAuditEvent(ctx context.Context, evt AuditEvent) (*
 }
 
 func (p *PostgresStore) ListAuditEvents(ctx context.Context, ownerID string, limit int) ([]AuditEvent, bool, error) {
+	events, _, valid, err := p.ListAuditEventsPage(ctx, ownerID, limit, 0)
+	return events, valid, err
+}
+
+func (p *PostgresStore) ListAuditEventsPage(ctx context.Context, ownerID string, limit int, beforeID int64) ([]AuditEvent, int64, bool, error) {
 	fetchedDesc := make([]AuditEvent, 0)
 	err := p.withOwnerTx(ctx, ownerID, func(tx pgx.Tx) error {
 		var (
@@ -1103,18 +1108,18 @@ func (p *PostgresStore) ListAuditEvents(ctx context.Context, ownerID string, lim
 				SELECT id, owner_id, actor, action, COALESCE(resource_type, ''),
 				       COALESCE(resource_id, ''), metadata, prev_hash, hash, created_at
 				FROM audit_events
-				WHERE owner_id = $1
+				WHERE owner_id = $1 AND ($2::bigint = 0 OR id < $2)
 				ORDER BY id DESC
-				LIMIT $2
-			`, ownerID, limit+1)
+				LIMIT $3
+			`, ownerID, beforeID, limit+1)
 		} else {
 			rows, err = tx.Query(ctx, `
 				SELECT id, owner_id, actor, action, COALESCE(resource_type, ''),
 				       COALESCE(resource_id, ''), metadata, prev_hash, hash, created_at
 				FROM audit_events
-				WHERE owner_id = $1
+				WHERE owner_id = $1 AND ($2::bigint = 0 OR id < $2)
 				ORDER BY id DESC
-			`, ownerID)
+			`, ownerID, beforeID)
 		}
 		if err != nil {
 			return err
@@ -1136,7 +1141,7 @@ func (p *PostgresStore) ListAuditEvents(ctx context.Context, ownerID string, lim
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
 
 	includesGenesis := limit <= 0 || len(fetchedDesc) <= limit
@@ -1146,11 +1151,16 @@ func (p *PostgresStore) ListAuditEvents(ctx context.Context, ownerID string, lim
 	}
 	valid := VerifyAuditChain(asc, includesGenesis)
 
+	var nextCursor int64
 	if limit > 0 && len(fetchedDesc) > limit {
 		fetchedDesc = fetchedDesc[:limit]
+		nextCursor = fetchedDesc[limit-1].ID
 	}
-	return fetchedDesc, valid, nil
+	return fetchedDesc, nextCursor, valid, nil
 }
 
-// Ensure PostgresStore implements Store.
-var _ Store = (*PostgresStore)(nil)
+// Ensure PostgresStore implements Store and AuditPager.
+var (
+	_ Store      = (*PostgresStore)(nil)
+	_ AuditPager = (*PostgresStore)(nil)
+)

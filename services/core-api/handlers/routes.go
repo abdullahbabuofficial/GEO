@@ -49,6 +49,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
+			r.Use(middleware.NoStore)
 			r.Get("/me", api.Me)
 			r.Post("/setup/options", api.SetupOptions)
 			r.Post("/setup", api.Setup)

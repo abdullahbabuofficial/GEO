@@ -138,6 +138,7 @@ func writeBodyError(w http.ResponseWriter, err error, validationMessage string) 
 }
 
 func writeError(w http.ResponseWriter, err error) {
+	err = auth.AsUnavailable(err)
 	switch {
 	case isMaxBytesError(err):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{

@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, isSetupCompleted } from '@geo/api-client';
 import { resolvePublicLoginURL, resolvePublicSetupURL } from '@geo/config';
@@ -11,14 +12,16 @@ export function SignInRequired({
   description?: string;
 }) {
   useDocumentTitle(title);
+  const location = useLocation();
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: () => api.auth.me(),
     retry: false,
   });
+  const returnPath = `${location.pathname}${location.search}`;
   const setupDone = meQ.isSuccess && isSetupCompleted(meQ.data);
-  const loginHref = resolvePublicLoginURL();
-  const setupHref = resolvePublicSetupURL();
+  const loginHref = resolvePublicLoginURL(returnPath);
+  const setupHref = resolvePublicSetupURL(returnPath);
 
   return (
     <div className="min-h-full">

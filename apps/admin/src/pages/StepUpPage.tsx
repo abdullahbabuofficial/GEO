@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   isApiClientError,
@@ -8,11 +8,18 @@ import {
   isOfflineError,
   isRateLimited,
   isServiceUnavailable,
+  isSetupCompleted,
   prepareRequestOptions,
   serializeAssertion,
   type AuthMeResult,
 } from '@geo/api-client';
-import { ADMIN_ROUTES, resolvePublicLoginURL, resolveUserAppURL } from '@geo/config';
+import {
+  ADMIN_ROUTES,
+  resolvePublicLoginURL,
+  resolvePublicRecoveryURL,
+  resolvePublicSetupURL,
+  resolveUserAppURL,
+} from '@geo/config';
 import {
   Button,
   Dropdown,
@@ -72,6 +79,13 @@ function describeStepUpError(err: unknown): ErrorState {
         message: 'Hardware passkey verification was cancelled or timed out. Try again when ready.',
       };
     }
+    if (err.name === 'SecurityError') {
+      return {
+        kind: 'error',
+        message:
+          'Origin or relying party check failed. Access GEO Sentinel over HTTPS (such as your Tailscale HTTPS URL or https://localhost:8443).',
+      };
+    }
     return {
       kind: 'error',
       message: err.message || 'Authenticator could not complete passkey verification.',
@@ -96,15 +110,27 @@ export function StepUpPage() {
   const [error, setError] = useState<ErrorState | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const meQ = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => api.auth.me(),
+    retry: false,
+  });
+
+  const authOwner = meQ.isSuccess && isAuthMe(meQ.data) ? meQ.data : null;
+  const authenticated = authOwner !== null;
+  const setupCompleted = meQ.isSuccess ? isSetupCompleted(meQ.data) : true;
+  const insecureContext = typeof window !== 'undefined' && !window.isSecureContext;
+
   const stepUpMut = useMutation({
     mutationFn: async () => {
       if (
         typeof window === 'undefined' ||
+        !window.isSecureContext ||
         !window.PublicKeyCredential ||
         !navigator.credentials?.get
       ) {
         throw new Error(
-          'Admin verification requires a passkey-capable browser in a secure context.',
+          'Admin verification requires a passkey-capable browser in a secure HTTPS context.',
         );
       }
 
@@ -146,13 +172,18 @@ export function StepUpPage() {
         });
         return;
       }
+      const exp = res.step_up_expires_at ?? null;
       queryClient.setQueryData<AuthMeResult | undefined>(['auth', 'me'], (prev) => {
         if (prev && isAuthMe(prev)) {
-          return { ...prev, step_up_active: true, step_up_expires_at: undefined };
+          return {
+            ...prev,
+            step_up_active: true,
+            step_up_expires_at: exp ?? undefined,
+          };
         }
         return prev;
       });
-      setStepUpOk(true, null);
+      setStepUpOk(true, exp);
       void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       navigate(from, { replace: true });
     },
@@ -171,7 +202,10 @@ export function StepUpPage() {
     <div className="flex min-h-full flex-col">
       <SkipLink />
 
-      <header className="flex shrink-0 items-center justify-end px-4 pt-3 sm:px-6">
+      <header className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 sm:px-6">
+        <span className="geo-mono text-[11px] uppercase tracking-[0.2em] text-critical">
+          GEO Admin
+        </span>
         <Dropdown>
           <DropdownTrigger asChild>
             <Button
@@ -221,9 +255,89 @@ export function StepUpPage() {
               Admin actions need a fresh hardware passkey verification. Session sign-in alone is not
               enough.
             </p>
+            {authOwner ? (
+              <p className="mt-2 text-xs text-text-muted">
+                Signed in as <span className="font-medium text-text">{authOwner.display_name}</span>
+              </p>
+            ) : null}
           </div>
 
-          <StateView state="active" loadingProps={{ rows: 3, label: 'Preparing admin verification' }}>
+          <StateView
+            state={meQ.isPending && !meQ.data ? 'loading' : 'active'}
+            loadingProps={{ rows: 3, label: 'Checking owner session' }}
+          >
+            {insecureContext ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mb-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+              >
+                <p className="font-medium">Secure HTTPS context required</p>
+                <p className="mt-1 text-text">
+                  WebAuthn passkeys require HTTPS (or localhost). Open GEO Sentinel via your
+                  Tailscale HTTPS address or https://localhost:8443.
+                </p>
+              </div>
+            ) : null}
+
+            {meQ.isSuccess && !authenticated ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mb-4 rounded-geo border border-border bg-surface-elevated/60 px-4 py-3 text-sm"
+              >
+                <p className="font-medium text-text">
+                  {setupCompleted ? 'Sign in required' : 'Owner setup required'}
+                </p>
+                <p className="mt-1 text-text-muted">
+                  {setupCompleted
+                    ? 'Sign in with your passkey first, then return here to elevate for admin actions.'
+                    : 'Complete first-time owner bootstrap before signing in to administration.'}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <a
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline-offset-2 hover:underline"
+                    href={
+                      setupCompleted
+                        ? resolvePublicLoginURL(from)
+                        : resolvePublicSetupURL(from)
+                    }
+                  >
+                    {setupCompleted ? 'Sign in with passkey' : 'First-time setup'}
+                  </a>
+                  {setupCompleted ? (
+                    <a
+                      className="inline-flex min-h-11 items-center text-sm text-text-muted underline-offset-2 hover:text-accent hover:underline"
+                      href={resolvePublicRecoveryURL(from)}
+                    >
+                      Account recovery
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {meQ.isError && !error ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mb-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+              >
+                <p className="font-medium">
+                  {isOfflineError(meQ.error)
+                    ? 'You appear to be offline'
+                    : isServiceUnavailable(meQ.error)
+                      ? 'Service unavailable'
+                      : 'Could not verify session status'}
+                </p>
+                <p className="mt-1 text-text">
+                  {isOfflineError(meQ.error)
+                    ? 'Reconnect to the network and retry.'
+                    : 'Try again shortly.'}
+                </p>
+              </div>
+            ) : null}
+
             {error ? (
               <div
                 role="alert"
@@ -247,7 +361,7 @@ export function StepUpPage() {
                 {error.kind === 'error' ? (
                   <a
                     className="mt-2 inline-flex min-h-11 items-center text-sm text-accent underline-offset-2 hover:underline"
-                    href={resolvePublicLoginURL()}
+                    href={resolvePublicLoginURL(from)}
                   >
                     Open passkey sign-in
                   </a>
@@ -257,7 +371,7 @@ export function StepUpPage() {
 
             <Button
               className="min-h-11 w-full"
-              disabled={stepUpMut.isPending}
+              disabled={stepUpMut.isPending || insecureContext || (meQ.isSuccess && !authenticated)}
               onClick={() => {
                 setError(null);
                 stepUpMut.mutate();
@@ -276,7 +390,7 @@ export function StepUpPage() {
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
             <a
               className="inline-flex min-h-11 items-center text-text-muted underline-offset-2 transition hover:text-accent hover:underline"
-              href={resolvePublicLoginURL()}
+              href={resolvePublicLoginURL(from)}
             >
               Passkey sign-in
             </a>

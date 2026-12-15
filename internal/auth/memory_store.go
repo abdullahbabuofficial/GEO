@@ -637,5 +637,45 @@ func (m *MemoryStore) ListAuditEvents(ctx context.Context, ownerID string, limit
 	return out, valid, nil
 }
 
+// ListAuditEventsPage returns newest-first audit events with ID < beforeID (when beforeID > 0),
+// a nextCursor ID when more older rows exist, and chain verification status.
+func (m *MemoryStore) ListAuditEventsPage(ctx context.Context, ownerID string, limit int, beforeID int64) ([]AuditEvent, int64, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	all := m.auditEvents[ownerID]
+
+	end := len(all)
+	if beforeID > 0 {
+		for end > 0 && all[end-1].ID >= beforeID {
+			end--
+		}
+	}
+	start := 0
+	hasMore := false
+	if limit > 0 && end > limit+1 {
+		start = end - (limit + 1)
+		hasMore = true
+	} else if limit > 0 && end > limit {
+		hasMore = true
+	}
+
+	windowAsc := all[start:end]
+	valid := VerifyAuditChain(windowAsc, start == 0)
+
+	count := end
+	if limit > 0 && limit < count {
+		count = limit
+	}
+	out := make([]AuditEvent, 0, count)
+	for i := end - 1; i >= end-count; i-- {
+		out = append(out, cloneAuditEvent(all[i]))
+	}
+	var nextCursor int64
+	if hasMore && len(out) > 0 {
+		nextCursor = out[len(out)-1].ID
+	}
+	return out, nextCursor, valid, nil
+}
+
 // Ensure MemoryStore implements Store.
 var _ Store = (*MemoryStore)(nil)

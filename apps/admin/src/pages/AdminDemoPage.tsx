@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { isAuthMe, type AuthMeResult } from '@geo/api-client';
-import { ADMIN_ROUTES } from '@geo/config';
+import { ADMIN_ROUTES, resolvePublicLoginURL } from '@geo/config';
 import { StateSwitcher, StateView, useDocumentTitle, type ViewState } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
 import { useAdminStore } from '../store/adminStore';
@@ -68,11 +68,34 @@ export function AdminDemoPage({
     });
   };
 
-  const needsStepUpRecovery = authBarrier ?? errorTitle === 'Verification required';
+  const handleSignInWithPasskey = () => {
+    queryClient.removeQueries({ queryKey: ['auth', 'me'] });
+    clearStepUp();
+    window.location.assign(
+      resolvePublicLoginURL({
+        next: `${location.pathname}${location.search}`,
+        reason: 'expired',
+      }),
+    );
+  };
+
+  const isSessionExpired = errorTitle === 'Session expired';
+  const needsStepUpRecovery =
+    !isSessionExpired && Boolean(authBarrier || errorTitle === 'Verification required');
   const resolvedSecondaryAction =
-    onSecondaryAction ?? (needsStepUpRecovery ? handleVerifyWithPasskey : undefined);
+    onSecondaryAction ??
+    (isSessionExpired
+      ? handleSignInWithPasskey
+      : needsStepUpRecovery
+        ? handleVerifyWithPasskey
+        : undefined);
   const resolvedSecondaryLabel =
-    secondaryActionLabel ?? (resolvedSecondaryAction ? 'Verify with passkey' : undefined);
+    secondaryActionLabel ??
+    (resolvedSecondaryAction
+      ? isSessionExpired
+        ? 'Sign in with passkey'
+        : 'Verify with passkey'
+      : undefined);
 
   return (
     <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">

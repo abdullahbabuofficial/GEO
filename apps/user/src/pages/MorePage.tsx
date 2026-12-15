@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { APP_ROUTES } from '@geo/config';
+import { APP_ROUTES, resolveAdminURL } from '@geo/config';
 import { DemoPage } from '../components/DemoPage';
 
 const links = [
@@ -32,6 +32,15 @@ export function MorePage() {
             </Link>
           </li>
         ))}
+        <li>
+          <a
+            href={resolveAdminURL()}
+            className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm text-text hover:bg-surface-elevated"
+          >
+            <span>Admin console</span>
+            <span className="geo-mono text-xs text-text-muted">Requires step-up ↗</span>
+          </a>
+        </li>
       </ul>
     </DemoPage>
   );

@@ -6,6 +6,8 @@ import {
   isAuthBarrierError,
   isOfflineError,
   isServiceUnavailable,
+  isStepUpRequired,
+  isUnauthorizedError,
 } from '@geo/api-client';
 import { ADMIN_ROUTES } from '@geo/config';
 import { Button } from '@geo/ui';
@@ -78,6 +80,8 @@ export function OverviewPage() {
   });
 
   const errors = [healthQ.error, carriersQ.error, devicesQ.error, auditQ.error];
+  const stepUpRequired = errors.some((err) => isStepUpRequired(err));
+  const unauthorized = !stepUpRequired && errors.some((err) => isUnauthorizedError(err));
   const authBarrier = errors.some((err) => isAuthBarrierError(err));
   const serviceUnavailable = errors.some((err) => isServiceUnavailable(err));
   const offline = errors.some((err) => isOfflineError(err));
@@ -103,21 +107,25 @@ export function OverviewPage() {
   const activeDevices = devicesQ.data?.devices.filter((d) => d.status === 'active').length ?? 0;
   const checkedRelative = formatRelativeMinutes(healthQ.data?.checked_at);
 
-  const errorTitle = authBarrier
-    ? 'Verification required'
-    : serviceUnavailable
-      ? 'Service unavailable'
-      : offline
-        ? 'You are offline'
-        : undefined;
+  const errorTitle = unauthorized
+    ? 'Session expired'
+    : authBarrier
+      ? 'Verification required'
+      : serviceUnavailable
+        ? 'Service unavailable'
+        : offline
+          ? 'You are offline'
+          : undefined;
 
-  const errorDescription = authBarrier
-    ? 'Admin views require an authenticated owner session with a fresh hardware passkey verification.'
-    : serviceUnavailable
-      ? 'Service unavailable. Try again shortly.'
-      : offline
-        ? 'You appear to be offline. Reconnect to the network and try again.'
-        : 'Could not load control-plane status. Try again shortly.';
+  const errorDescription = unauthorized
+    ? 'Your sign-in session expired or is missing. Sign in with your passkey to continue.'
+    : authBarrier
+      ? 'Admin views require an authenticated owner session with a fresh hardware passkey verification.'
+      : serviceUnavailable
+        ? 'Service unavailable. Try again shortly.'
+        : offline
+          ? 'You appear to be offline. Reconnect to the network and try again.'
+          : 'Could not load control-plane status. Try again shortly.';
 
   return (
     <AdminDemoPage

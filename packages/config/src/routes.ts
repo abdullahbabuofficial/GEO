@@ -85,59 +85,129 @@ export function tripDetailPath(tripId: string): string {
   return `/app/trips/${encodeURIComponent(tripId)}`;
 }
 
-/**
- * Absolute login URL for split Vite ports (5173 public / 5174 user / 5175 admin)
- * or same-origin nginx (`/login`).
- */
-export function resolvePublicLoginURL(): string {
-  if (typeof window === 'undefined') return PUBLIC_ROUTES.login;
-  const fromEnv =
-    typeof import.meta !== 'undefined'
-      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_PUBLIC_URL
-      : undefined;
+function readPublicEnv(key: 'VITE_PUBLIC_URL' | 'VITE_USER_URL' | 'VITE_ADMIN_URL'): string | undefined {
+  if (typeof import.meta === 'undefined') return undefined;
+  return (import.meta as ImportMeta & { env?: Record<string, string> }).env?.[key];
+}
+
+function resolveSurfaceURL(
+  path: string,
+  envKey: 'VITE_PUBLIC_URL' | 'VITE_USER_URL' | 'VITE_ADMIN_URL',
+  targetPort: string,
+  sourcePorts: readonly string[],
+): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return normalized;
+  const fromEnv = readPublicEnv(envKey);
   if (fromEnv) {
-    return `${fromEnv.replace(/\/$/, '')}${PUBLIC_ROUTES.login}`;
+    return `${fromEnv.replace(/\/$/, '')}${normalized}`;
   }
   const { protocol, hostname, port } = window.location;
-  if (port === '5174' || port === '5175') {
-    return `${protocol}//${hostname}:5173${PUBLIC_ROUTES.login}`;
+  if (sourcePorts.includes(port)) {
+    return `${protocol}//${hostname}:${targetPort}${normalized}`;
   }
-  return PUBLIC_ROUTES.login;
+  return normalized;
+}
+
+/**
+ * Validates an internal post-authentication redirect path (`?next=`).
+ * Only same-origin `/app...` and `/admin...` paths are permitted so open
+ * redirects and auth-loop targets (`/login`, `/setup`, `//evil`) are rejected.
+ */
+export function safeReturnPath(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://geo.local');
+    if (parsed.origin !== 'https://geo.local') return null;
+    const p = parsed.pathname;
+    const isApp = p === APP_ROUTES.home || p.startsWith(`${APP_ROUTES.home}/`);
+    const isAdmin = p === ADMIN_ROUTES.home || p.startsWith(`${ADMIN_ROUTES.home}/`);
+    if (!isApp && !isAdmin) return null;
+    return `${p}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+export type PublicLoginURLOptions =
+  | string
+  | {
+      next?: string | null;
+      reason?: string | null;
+    };
+
+function buildPublicSurfacePath(basePath: string, next?: string | null, reason?: string | null): string {
+  const q = new URLSearchParams();
+  const safeNext = safeReturnPath(next);
+  if (safeNext) q.set('next', safeNext);
+  if (reason) q.set('reason', reason);
+  const qs = q.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+/**
+ * Absolute login URL for split Vite ports (5173 public / 5174 user / 5175 admin)
+ * or same-origin nginx (`/login`), optionally carrying validated `?next=` and `?reason=`.
+ */
+export function resolvePublicLoginURL(opts?: PublicLoginURLOptions): string {
+  const next = typeof opts === 'string' ? opts : opts?.next;
+  const reason = typeof opts === 'string' ? undefined : opts?.reason;
+  const path = buildPublicSurfacePath(PUBLIC_ROUTES.login, next, reason);
+  return resolveSurfaceURL(path, 'VITE_PUBLIC_URL', '5173', ['5174', '5175']);
 }
 
 /** Absolute setup URL for split Vite ports or same-origin nginx. */
-export function resolvePublicSetupURL(): string {
-  if (typeof window === 'undefined') return PUBLIC_ROUTES.setup;
-  const fromEnv =
-    typeof import.meta !== 'undefined'
-      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_PUBLIC_URL
-      : undefined;
-  if (fromEnv) {
-    return `${fromEnv.replace(/\/$/, '')}${PUBLIC_ROUTES.setup}`;
-  }
-  const { protocol, hostname, port } = window.location;
-  if (port === '5174' || port === '5175') {
-    return `${protocol}//${hostname}:5173${PUBLIC_ROUTES.setup}`;
-  }
-  return PUBLIC_ROUTES.setup;
+export function resolvePublicSetupURL(next?: string | null): string {
+  const path = buildPublicSurfacePath(PUBLIC_ROUTES.setup, next);
+  return resolveSurfaceURL(path, 'VITE_PUBLIC_URL', '5173', ['5174', '5175']);
+}
+
+/** Absolute recovery URL for split Vite ports or same-origin nginx. */
+export function resolvePublicRecoveryURL(next?: string | null): string {
+  const path = buildPublicSurfacePath(PUBLIC_ROUTES.recovery, next);
+  return resolveSurfaceURL(path, 'VITE_PUBLIC_URL', '5173', ['5174', '5175']);
 }
 
 /**
  * Absolute user PWA home for split Vite ports (5174) or same-origin nginx (`/app`).
  */
 export function resolveUserAppURL(path: string = APP_ROUTES.home): string {
+  return resolveSurfaceURL(path, 'VITE_USER_URL', '5174', ['5173', '5175']);
+}
+
+/**
+ * Absolute admin console URL for split Vite ports (5175) or same-origin nginx (`/admin/`).
+ */
+export function resolveAdminURL(path: string = ADMIN_ROUTES.home): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  if (typeof window === 'undefined') return normalized;
-  const fromEnv =
-    typeof import.meta !== 'undefined'
-      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_USER_URL
-      : undefined;
-  if (fromEnv) {
-    return `${fromEnv.replace(/\/$/, '')}${normalized}`;
+  const url = resolveSurfaceURL(normalized, 'VITE_ADMIN_URL', '5175', ['5173', '5174']);
+  if (url === ADMIN_ROUTES.home) {
+    return `${ADMIN_ROUTES.home}/`;
   }
-  const { protocol, hostname, port } = window.location;
-  if (port === '5173' || port === '5175') {
-    return `${protocol}//${hostname}:5174${normalized}`;
+  return url;
+}
+
+/**
+ * Resolves a post-auth destination from `?next=`, routing `/admin...` to the
+ * admin surface and `/app...` (or invalid/absent targets) to the user PWA.
+ */
+export function resolvePostAuthDestination(
+  next?: string | null,
+  fallbackPath: string = APP_ROUTES.home,
+): string {
+  const safeNext = safeReturnPath(next);
+  if (!safeNext) {
+    return resolveUserAppURL(fallbackPath);
   }
-  return normalized;
+  if (safeNext === ADMIN_ROUTES.home || safeNext.startsWith(`${ADMIN_ROUTES.home}/`)) {
+    return resolveAdminURL(safeNext);
+  }
+  return resolveUserAppURL(safeNext);
 }

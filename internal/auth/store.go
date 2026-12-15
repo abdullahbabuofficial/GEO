@@ -75,3 +75,8 @@ type Store interface {
 	AppendAuditEvent(ctx context.Context, evt AuditEvent) (*AuditEvent, error)
 	ListAuditEvents(ctx context.Context, ownerID string, limit int) ([]AuditEvent, bool, error)
 }
+
+// AuditPager provides cursor-based pagination over the owner's hash-chained audit log.
+type AuditPager interface {
+	ListAuditEventsPage(ctx context.Context, ownerID string, limit int, beforeID int64) (events []AuditEvent, nextCursor int64, valid bool, err error)
+}
