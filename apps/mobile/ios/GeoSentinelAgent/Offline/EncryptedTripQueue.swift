@@ -5,6 +5,12 @@ public struct QueuedTripPoint: Codable, Identifiable, Sendable {
     public var id: String
     public var payloadJSON: String
     public var createdAt: Date
+
+    public init(id: String, payloadJSON: String, createdAt: Date) {
+        self.id = id
+        self.payloadJSON = payloadJSON
+        self.createdAt = createdAt
+    }
 }
 
 /// Offline encrypted trip queue (file-based stub).

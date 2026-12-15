@@ -11,6 +11,7 @@ Bundle id (target): `com.geosentinel.agent`
 ```
 apps/mobile/ios/
 ├── Package.swift                 # SPM-friendly library target
+├── AppHost/                      # Thin @main wrapper for an Xcode Application target
 ├── GeoSentinelAgent.xcodeproj/   # Stub project shell (open on macOS; flesh out app target)
 ├── README.md
 ├── GeoSentinelAgent/

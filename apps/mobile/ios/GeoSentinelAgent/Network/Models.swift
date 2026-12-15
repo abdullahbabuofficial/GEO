@@ -2,7 +2,7 @@ import Foundation
 
 /// Conceptual DTOs aligned with contracts/schemas/TelemetryPoint.json
 public struct TelemetryPointDTO: Codable, Sendable {
-    public var type: String = "telemetry.point"
+    public var type: String
     public var deviceId: String
     public var seq: Int64
     public var recordedAt: String
@@ -14,6 +14,34 @@ public struct TelemetryPointDTO: Codable, Sendable {
     public var altitudeM: Double?
     public var tripId: String?
     public var idempotencyKey: String?
+
+    public init(
+        type: String = "telemetry.point",
+        deviceId: String,
+        seq: Int64,
+        recordedAt: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyM: Double? = nil,
+        speedMps: Double? = nil,
+        headingDeg: Double? = nil,
+        altitudeM: Double? = nil,
+        tripId: String? = nil,
+        idempotencyKey: String? = nil
+    ) {
+        self.type = type
+        self.deviceId = deviceId
+        self.seq = seq
+        self.recordedAt = recordedAt
+        self.latitude = latitude
+        self.longitude = longitude
+        self.accuracyM = accuracyM
+        self.speedMps = speedMps
+        self.headingDeg = headingDeg
+        self.altitudeM = altitudeM
+        self.tripId = tripId
+        self.idempotencyKey = idempotencyKey
+    }
 
     enum CodingKeys: String, CodingKey {
         case type
