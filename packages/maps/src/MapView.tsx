@@ -9,7 +9,7 @@ import {
 } from 'react';
 import maplibregl, { type LngLatLike, type Map, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { DARK_BASEMAP_STYLE } from './darkBasemap';
+import { BLANK_DARK_STYLE } from './darkBasemap';
 import { resolveBasemapStyle } from './pmtiles';
 
 export type MapViewHandle = {
@@ -21,7 +21,7 @@ export type MapViewProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   center?: LngLatLike;
   zoom?: number;
   styleSpec?: StyleSpecification;
-  /** When true (default), try VITE_PMTILES_URL / resolveBasemapStyle before OSM fallback. */
+  /** When true (default), use a same-origin PMTiles pack when one is configured. */
   preferPmtiles?: boolean;
   interactive?: boolean;
   onReady?: (map: Map) => void;
@@ -46,7 +46,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const [resolvedStyle, setResolvedStyle] = useState<StyleSpecification | null>(
-    styleSpec ?? (preferPmtiles ? null : DARK_BASEMAP_STYLE),
+    styleSpec ?? (preferPmtiles ? null : BLANK_DARK_STYLE),
   );
 
   useImperativeHandle(ref, () => ({
@@ -62,7 +62,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       return;
     }
     if (!preferPmtiles) {
-      setResolvedStyle(DARK_BASEMAP_STYLE);
+      setResolvedStyle(BLANK_DARK_STYLE);
       return;
     }
     let cancelled = false;

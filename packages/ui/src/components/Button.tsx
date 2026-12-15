@@ -13,7 +13,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const variantClass: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-bg hover:brightness-110 shadow-float disabled:opacity-50',
+    'bg-accent text-on-accent hover:brightness-110 shadow-float disabled:opacity-50',
   secondary:
     'bg-surface-elevated text-text border border-border hover:border-accent/40 disabled:opacity-50',
   ghost: 'bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text',
@@ -24,9 +24,9 @@ const variantClass: Record<ButtonVariant, string> = {
 
 const sizeClass: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs gap-1.5',
-  md: 'h-10 px-4 text-sm gap-2',
-  lg: 'h-12 px-5 text-base gap-2',
-  icon: 'h-10 w-10 p-0',
+  md: 'h-11 min-h-11 px-4 text-sm gap-2',
+  lg: 'h-12 min-h-11 px-5 text-base gap-2',
+  icon: 'h-11 w-11 min-h-11 min-w-11 p-0',
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -38,7 +38,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type={asChild ? undefined : (type ?? 'button')}
         className={cn(
           'inline-flex items-center justify-center rounded-geo font-medium transition',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
           'disabled:pointer-events-none',
           variantClass[variant],
           sizeClass[size],

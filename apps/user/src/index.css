@@ -19,3 +19,10 @@ body,
 .maplibregl-ctrl button {
   background-color: transparent !important;
 }
+
+/* Glyphs ship as #333 for a white control. On the dark surface they fail
+   non-text contrast. Named Zoom in, Zoom out, and Recenter buttons are the
+   keyboard controls; this only keeps the pointer controls readable. */
+[data-theme='dark'] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}

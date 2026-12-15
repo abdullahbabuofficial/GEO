@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from 'react';
 import { cn } from '../lib/cn';
+import { Button } from './Button';
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
@@ -47,10 +48,20 @@ export const SheetContent = forwardRef<
       )}
       {...props}
     >
-      {side === 'bottom' && (
-        <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-text-muted/40" aria-hidden />
-      )}
-      <div className="p-4">{children}</div>
+      <div className="sticky top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 bg-surface px-4 pt-3">
+        <span />
+        {side === 'bottom' ? (
+          <div className="h-1 w-10 rounded-full bg-text-muted/40" aria-hidden />
+        ) : (
+          <span />
+        )}
+        <DialogPrimitive.Close asChild>
+          <Button variant="secondary" size="sm" className="min-h-11 justify-self-end">
+            Close
+          </Button>
+        </DialogPrimitive.Close>
+      </div>
+      <div className="p-4 pt-3">{children}</div>
     </DialogPrimitive.Content>
   </SheetPortal>
 ));
