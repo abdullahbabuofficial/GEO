@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.sentinel/schemas/LiveUpdate.json",
+  "title": "LiveUpdate",
+  "description": "Fan-out message on /ws/v1/live for owner map presence. Volatile; mirrors Redis live state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "device_id",
+    "event",
+    "server_time"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "live.update"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event": {
+      "type": "string",
+      "enum": ["upsert", "clear", "stale"]
+    },
+    "server_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Redis TTL expiry instant when event is upsert."
+    },
+    "latitude": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "longitude": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "accuracy_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "speed_mps": {
+      "type": "number",
+      "minimum": 0
+    },
+    "heading_deg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 360
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "stale": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "event": { "const": "upsert" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["latitude", "longitude", "expires_at", "recorded_at"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.sentinel/schemas/Device.json",
+  "title": "Device",
+  "description": "Enrolled tracking device metadata (no live coordinates).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "owner_id",
+    "label",
+    "platform",
+    "status",
+    "created_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "owner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["android", "ios", "web", "simulator"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["pending", "active", "revoked"]
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last telemetry accept time; never includes coordinates."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "revoked_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

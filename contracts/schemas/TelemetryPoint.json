@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.sentinel/schemas/TelemetryPoint.json",
+  "title": "TelemetryPoint",
+  "description": "Device → ingest-gateway telemetry sample on /ws/v1/telemetry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "device_id",
+    "seq",
+    "recorded_at",
+    "latitude",
+    "longitude"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "telemetry.point"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonic per-device sequence for loss detection."
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Device clock timestamp (UTC)."
+    },
+    "latitude": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "longitude": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "accuracy_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "speed_mps": {
+      "type": "number",
+      "minimum": 0
+    },
+    "heading_deg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 360
+    },
+    "altitude_m": {
+      "type": "number"
+    },
+    "trip_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Set only when an explicit recording session is active."
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    }
+  }
+}

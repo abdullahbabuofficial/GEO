@@ -1,0 +1,2021 @@
+openapi: 3.1.0
+info:
+  title: GEO Sentinel API
+  version: 0.1.0
+  summary: Private single-owner location intelligence HTTP API
+  description: |
+    REST API for GEO Sentinel (`core-api` + webhook surface on `camara-bridge`).
+
+    **Privacy**
+    - Live coordinates are volatile (Redis TTL ≤ 90s) and are never durable by default.
+    - `GET /api/v1/locations/live` MUST return `Cache-Control: no-store`.
+    - Trip points exist only after explicit recording.
+
+    **Security**
+    - Cookie session (`geo_session`) after WebAuthn.
+    - CSRF double-submit on browser mutations (`X-CSRF-Token` + `geo_csrf` cookie).
+    - Mutations accept `Idempotency-Key` for safe retries.
+    - Admin routes require fresh FIDO2 step-up (`step_up_required` if missing).
+  license:
+    name: Proprietary
+    url: https://github.com/abdullahbabuofficial/GEO
+
+servers:
+  - url: https://localhost:8443
+    description: Local Nginx TLS
+  - url: / 
+    description: Same-origin
+
+tags:
+  - name: Auth
+  - name: Devices
+  - name: Sessions
+  - name: Locations
+  - name: Geofences
+  - name: Trips
+  - name: Alerts
+  - name: Consents
+  - name: Admin
+  - name: Webhooks
+
+paths:
+  /api/v1/auth/setup:
+    post:
+      tags: [Auth]
+      operationId: authSetup
+      summary: One-time owner bootstrap with passkey attestation
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSetupRequest"
+      responses:
+        "201":
+          description: Owner created; session cookie set
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Setup already completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/login/options:
+    post:
+      tags: [Auth]
+      operationId: authLoginOptions
+      summary: Begin WebAuthn authentication (or step-up)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginOptionsRequest"
+      responses:
+        "200":
+          description: PublicKeyCredentialRequestOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthLoginOptionsResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/login/verify:
+    post:
+      tags: [Auth]
+      operationId: authLoginVerify
+      summary: Verify WebAuthn assertion; establish session or step-up
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginVerifyRequest"
+      responses:
+        "200":
+          description: Authenticated
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/recovery:
+    post:
+      tags: [Auth]
+      operationId: authRecovery
+      summary: Consume a single-use recovery code
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRecoveryRequest"
+      responses:
+        "200":
+          description: Recovery accepted; limited session for passkey re-bind
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: authLogout
+      summary: Revoke current session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: authMe
+      summary: Current owner session profile / setup status when anonymous
+      security:
+        - sessionCookie: []
+        - {}
+      responses:
+        "200":
+          description: Session owner or setup status
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthMeResponse"
+                  - $ref: "#/components/schemas/AuthSetupStatusResponse"
+
+  /api/v1/devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: List enrolled devices
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/devices/{deviceId}:
+    parameters:
+      - $ref: "#/components/parameters/DeviceId"
+    get:
+      tags: [Devices]
+      operationId: getDevice
+      summary: Get device by id
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Devices]
+      operationId: revokeDevice
+      summary: Revoke device (alias of revoke)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Revoked; live keys cleared
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/devices/enroll/start:
+    post:
+      tags: [Devices]
+      operationId: enrollStart
+      summary: Start device enrollment
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceEnrollStartRequest"
+      responses:
+        "201":
+          description: Enrollment challenge created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceEnrollStartResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/devices/enroll/confirm:
+    post:
+      tags: [Devices]
+      operationId: enrollConfirm
+      summary: Confirm enrollment from the device being enrolled
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceEnrollConfirmRequest"
+      responses:
+        "200":
+          description: Device active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/devices/{deviceId}/revoke:
+    post:
+      tags: [Devices]
+      operationId: revokeDevicePost
+      summary: Revoke an enrolled device
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sessions/start:
+    post:
+      tags: [Sessions]
+      operationId: sessionStart
+      summary: Start live session; optionally begin trip recording
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrackingSessionStartRequest"
+      responses:
+        "200":
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingSessionResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/sessions/pause:
+    post:
+      tags: [Sessions]
+      operationId: sessionPause
+      summary: Pause trip recording (live may continue)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrackingSessionDeviceRequest"
+      responses:
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingSessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/sessions/stop:
+    post:
+      tags: [Sessions]
+      operationId: sessionStop
+      summary: Stop live session and/or recording; clear Redis live keys
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrackingSessionDeviceRequest"
+      responses:
+        "200":
+          description: Stopped; live cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingSessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/locations/live:
+    get:
+      tags: [Locations]
+      operationId: getLiveLocations
+      summary: Current volatile live points for owner devices
+      description: |
+        Reads Redis live state only. Response **MUST** include
+        `Cache-Control: no-store` and must never be CDN-cached.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Live points (possibly empty)
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveLocationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/geofences:
+    get:
+      tags: [Geofences]
+      operationId: listGeofences
+      summary: List geofences
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Geofence list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [geofences]
+                properties:
+                  geofences:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Geofence"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Geofences]
+      operationId: createGeofence
+      summary: Create geofence
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeofenceCreateRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Geofence"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/geofences/{geofenceId}:
+    parameters:
+      - $ref: "#/components/parameters/GeofenceId"
+    get:
+      tags: [Geofences]
+      operationId: getGeofence
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Geofence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Geofence"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Geofences]
+      operationId: updateGeofence
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeofenceUpdateRequest"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Geofence"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Geofences]
+      operationId: deleteGeofence
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Soft-deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips:
+    get:
+      tags: [Trips]
+      operationId: listTrips
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        "200":
+          description: Trip list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trips]
+                properties:
+                  trips:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Trip"
+                  next_cursor:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Trips]
+      operationId: createTrip
+      summary: Create a trip metadata row (usually via sessions/start)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Trip created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/trips/{tripId}:
+    parameters:
+      - $ref: "#/components/parameters/TripId"
+    get:
+      tags: [Trips]
+      operationId: getTrip
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Trip
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Trips]
+      operationId: updateTrip
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [recording, paused, stopped]
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Trips]
+      operationId: deleteTrip
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Trip and points deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/points:
+    parameters:
+      - $ref: "#/components/parameters/TripId"
+    get:
+      tags: [Trips]
+      operationId: getTripPoints
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 1000
+      responses:
+        "200":
+          description: Trip points page
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPointsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/alerts:
+    get:
+      tags: [Alerts]
+      operationId: listAlerts
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: include_dismissed
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/alerts/{alertId}:
+    parameters:
+      - $ref: "#/components/parameters/AlertId"
+    get:
+      tags: [Alerts]
+      operationId: getAlert
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/alerts/{alertId}/ack:
+    post:
+      tags: [Alerts]
+      operationId: ackAlert
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/alerts/{alertId}/dismiss:
+    post:
+      tags: [Alerts]
+      operationId: dismissAlert
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AlertId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/consents:
+    get:
+      tags: [Consents]
+      operationId: listConsents
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Consents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [consents]
+                properties:
+                  consents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Consent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [Consents]
+      operationId: putConsent
+      summary: Upsert a consent purpose
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentUpsertRequest"
+      responses:
+        "200":
+          description: Upserted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consent"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/consents/{purpose}:
+    parameters:
+      - name: purpose
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - live_tracking
+            - trip_recording
+            - camara_enrichment
+            - notifications
+    get:
+      tags: [Consents]
+      operationId: getConsent
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Consent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Consents]
+      operationId: revokeConsent
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/admin/health:
+    get:
+      tags: [Admin]
+      operationId: adminHealth
+      summary: Dependency health aggregate
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Health
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/carriers:
+    get:
+      tags: [Admin]
+      operationId: adminCarriers
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Carrier / CAMARA mode status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCarriers"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/subscriptions:
+    get:
+      tags: [Admin]
+      operationId: adminListSubscriptions
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: CAMARA subscriptions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subscriptions]
+                properties:
+                  subscriptions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CamaraSubscription"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+    post:
+      tags: [Admin]
+      operationId: adminCreateSubscription
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CamaraSubscriptionCreateRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CamaraSubscription"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/events:
+    get:
+      tags: [Admin]
+      operationId: adminListEvents
+      summary: Recent CAMARA events (redacted)
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Redacted event feed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminCamaraEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/metrics:
+    get:
+      tags: [Admin]
+      operationId: adminMetrics
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Operational metrics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMetrics"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/audit:
+    get:
+      tags: [Admin]
+      operationId: adminAudit
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Audit page + chain status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAuditPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/backups:
+    get:
+      tags: [Admin]
+      operationId: adminListBackups
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Backup inventory (7-day retention)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backups]
+                properties:
+                  backups:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BackupObject"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+    post:
+      tags: [Admin]
+      operationId: adminTriggerBackup
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "202":
+          description: Backup job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupObject"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /api/v1/admin/config:
+    get:
+      tags: [Admin]
+      operationId: adminGetConfig
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Non-secret runtime config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+    put:
+      tags: [Admin]
+      operationId: adminPutConfig
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminConfigUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+
+  /webhooks/camara:
+    post:
+      tags: [Webhooks]
+      operationId: camaraWebhook
+      summary: CAMARA CloudEvents ingress
+      description: |
+        Served by `camara-bridge`. Verifies webhook authentication, deduplicates
+        on CloudEvent `id`, and enriches trust signals. Duplicate deliveries
+        return 200 idempotently.
+      parameters:
+        - name: X-GEO-Webhook-Secret
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Shared secret (simulator/provider specific)
+        - name: Authorization
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/cloudevents+json:
+            schema:
+              $ref: "#/components/schemas/CamaraCloudEvent"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CamaraCloudEvent"
+      responses:
+        "200":
+          description: Accepted or already processed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [accepted, duplicate]
+                  event_id:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: geo_session
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Required on mutations for safe retries
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GeofenceId:
+      name: geofenceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AlertId:
+      name: alertId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            unauthorized:
+              value:
+                error:
+                  code: unauthorized
+                  message: Authentication required
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    StepUpRequired:
+      description: Admin step-up required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            step_up:
+              value:
+                error:
+                  code: step_up_required
+                  message: Fresh FIDO2 step-up required
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    ValidationError:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    RateLimited:
+      description: Rate limited
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - unauthorized
+                - forbidden
+                - step_up_required
+                - validation_error
+                - not_found
+                - conflict
+                - rate_limited
+                - idempotency_conflict
+                - setup_disabled
+                - upstream_error
+                - internal_error
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+            request_id:
+              type: string
+
+    AuthSetupRequest:
+      type: object
+      required: [bootstrap_token, display_name, attestation]
+      properties:
+        bootstrap_token:
+          type: string
+        display_name:
+          type: string
+        attestation:
+          type: object
+          additionalProperties: true
+
+    AuthLoginOptionsRequest:
+      type: object
+      properties:
+        step_up:
+          type: boolean
+          default: false
+
+    AuthLoginOptionsResponse:
+      type: object
+      required: [options, session_challenge_id]
+      properties:
+        options:
+          type: object
+          additionalProperties: true
+        session_challenge_id:
+          type: string
+          format: uuid
+
+    AuthLoginVerifyRequest:
+      type: object
+      required: [session_challenge_id, assertion]
+      properties:
+        session_challenge_id:
+          type: string
+          format: uuid
+        assertion:
+          type: object
+          additionalProperties: true
+        step_up:
+          type: boolean
+          default: false
+
+    AuthRecoveryRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+
+    AuthMeResponse:
+      type: object
+      required:
+        [owner_id, display_name, setup_completed, step_up_active, theme_preference]
+      properties:
+        owner_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        setup_completed:
+          type: boolean
+        step_up_active:
+          type: boolean
+        step_up_expires_at:
+          type: string
+          format: date-time
+        theme_preference:
+          type: string
+          enum: [dark, light, system]
+
+    AuthSetupStatusResponse:
+      type: object
+      required: [setup_required, setup_disabled]
+      properties:
+        setup_required:
+          type: boolean
+        setup_disabled:
+          type: boolean
+
+    Device:
+      $ref: "../schemas/Device.json"
+
+    DeviceEnrollStartRequest:
+      type: object
+      required: [label, platform]
+      properties:
+        label:
+          type: string
+        platform:
+          type: string
+          enum: [android, ios, web, simulator]
+
+    DeviceEnrollStartResponse:
+      type: object
+      required: [device, enrollment_id, enrollment_code, expires_at]
+      properties:
+        device:
+          $ref: "#/components/schemas/Device"
+        enrollment_id:
+          type: string
+          format: uuid
+        enrollment_code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    DeviceEnrollConfirmRequest:
+      type: object
+      required: [enrollment_id, enrollment_code, device_public_key]
+      properties:
+        enrollment_id:
+          type: string
+          format: uuid
+        enrollment_code:
+          type: string
+        device_public_key:
+          type: string
+
+    TrackingSessionStartRequest:
+      type: object
+      required: [device_id, record]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        record:
+          type: boolean
+          description: When true, start durable trip recording
+
+    TrackingSessionDeviceRequest:
+      type: object
+      required: [device_id]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+
+    TrackingSessionResponse:
+      type: object
+      required: [device_id, live, recording, started_at]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        live:
+          type: boolean
+        recording:
+          type: boolean
+        trip_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+
+    LiveLocationPoint:
+      type: object
+      required:
+        [
+          device_id,
+          recorded_at,
+          received_at,
+          latitude,
+          longitude,
+          stale,
+          expires_at,
+        ]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+        longitude:
+          type: number
+        accuracy_m:
+          type: number
+        speed_mps:
+          type: number
+        heading_deg:
+          type: number
+        altitude_m:
+          type: number
+        stale:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+
+    LiveLocationResponse:
+      type: object
+      required: [generated_at, points]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveLocationPoint"
+
+    Geofence:
+      $ref: "../schemas/Geofence.json"
+
+    GeofenceCreateRequest:
+      type: object
+      required: [name, geometry, triggers, enabled]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        geometry:
+          type: object
+          additionalProperties: true
+        center:
+          type: object
+          additionalProperties: true
+        radius_m:
+          type: number
+        triggers:
+          type: array
+          items:
+            type: string
+            enum: [enter, exit]
+        enabled:
+          type: boolean
+
+    GeofenceUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        geometry:
+          type: object
+          additionalProperties: true
+        center:
+          type: object
+          additionalProperties: true
+        radius_m:
+          type: number
+        triggers:
+          type: array
+          items:
+            type: string
+            enum: [enter, exit]
+        enabled:
+          type: boolean
+
+    Trip:
+      type: object
+      required:
+        [
+          id,
+          owner_id,
+          device_id,
+          status,
+          started_at,
+          point_count,
+          retention_until,
+          created_at,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [recording, paused, stopped]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        distance_m:
+          type: number
+        point_count:
+          type: integer
+        retention_until:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    TripPoint:
+      type: object
+      required:
+        [
+          time,
+          trip_id,
+          device_id,
+          latitude,
+          longitude,
+          recorded_at,
+          received_at,
+        ]
+      properties:
+        time:
+          type: string
+          format: date-time
+        trip_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        latitude:
+          type: number
+        longitude:
+          type: number
+        accuracy_m:
+          type: number
+        speed_mps:
+          type: number
+        heading_deg:
+          type: number
+        altitude_m:
+          type: number
+        recorded_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+
+    TripPointsResponse:
+      type: object
+      required: [trip_id, points]
+      properties:
+        trip_id:
+          type: string
+          format: uuid
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripPoint"
+        next_cursor:
+          type: string
+
+    Alert:
+      type: object
+      required: [id, owner_id, kind, severity, title, body, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        geofence_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [geofence_enter, geofence_exit, trust, system]
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+        body:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        acked_at:
+          type: string
+          format: date-time
+        dismissed_at:
+          type: string
+          format: date-time
+
+    Consent:
+      type: object
+      required: [purpose, granted, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+          enum:
+            - live_tracking
+            - trip_recording
+            - camara_enrichment
+            - notifications
+        granted:
+          type: boolean
+        version:
+          type: string
+        granted_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+
+    ConsentUpsertRequest:
+      type: object
+      required: [purpose, granted, version]
+      properties:
+        purpose:
+          type: string
+          enum:
+            - live_tracking
+            - trip_recording
+            - camara_enrichment
+            - notifications
+        granted:
+          type: boolean
+        version:
+          type: string
+
+    TrustAssessment:
+      $ref: "../schemas/TrustAssessment.json"
+
+    AdminHealthComponent:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+          enum:
+            - core-api
+            - ingest-gateway
+            - camara-bridge
+            - postgres
+            - redis
+            - camara-upstream
+        status:
+          type: string
+          enum: [ok, degraded, down]
+        latency_ms:
+          type: number
+        detail:
+          type: string
+
+    AdminHealth:
+      type: object
+      required: [status, checked_at, components]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, down]
+        checked_at:
+          type: string
+          format: date-time
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminHealthComponent"
+        version:
+          type: string
+
+    AdminCarriers:
+      type: object
+      required: [mode, label_policy]
+      properties:
+        mode:
+          type: string
+          enum: [simulator, provider]
+        label_policy:
+          type: string
+          description: Simulated vs Provider labeling is mandatory
+        upstream_status:
+          type: string
+          enum: [ok, degraded, down, unset]
+
+    CamaraSubscription:
+      type: object
+      required: [id, owner_id, device_id, status, mode, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        external_id:
+          type: string
+        event_type:
+          type: string
+        status:
+          type: string
+          enum: [active, paused, revoked]
+        mode:
+          type: string
+          enum: [simulator, provider]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CamaraSubscriptionCreateRequest:
+      type: object
+      required: [device_id, event_type]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+
+    AdminCamaraEvent:
+      type: object
+      required: [event_id, received_at, event_type, duplicate]
+      properties:
+        event_id:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+        subscription_id:
+          type: string
+          format: uuid
+        duplicate:
+          type: boolean
+        mode:
+          type: string
+          enum: [simulator, provider]
+
+    AdminMetrics:
+      type: object
+      required: [window_start, window_end]
+      properties:
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        ingest_points_per_sec:
+          type: number
+        live_ws_clients:
+          type: integer
+        alert_rate_per_hour:
+          type: number
+        webhook_failures:
+          type: integer
+
+    AdminAuditEvent:
+      type: object
+      required: [id, at, actor, action, row_hash]
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        action:
+          type: string
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        prev_hash:
+          type: string
+          contentEncoding: base64
+        row_hash:
+          type: string
+          contentEncoding: base64
+
+    AdminAuditPage:
+      type: object
+      required: [events, chain_status]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAuditEvent"
+        next_cursor:
+          type: string
+        chain_status:
+          type: string
+          enum: [ok, broken, unverified]
+
+    BackupObject:
+      type: object
+      required: [id, created_at, status, retention_until]
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending, ready, failed, expired]
+        size_bytes:
+          type: integer
+        retention_until:
+          type: string
+          format: date-time
+        verified_at:
+          type: string
+          format: date-time
+
+    AdminConfig:
+      type: object
+      required:
+        [
+          live_location_ttl_seconds,
+          trip_retention_days,
+          audit_retention_days,
+          backup_retention_days,
+          camara_mode,
+        ]
+      properties:
+        live_location_ttl_seconds:
+          type: integer
+          maximum: 90
+        trip_retention_days:
+          type: integer
+          default: 7
+        audit_retention_days:
+          type: integer
+          default: 90
+        backup_retention_days:
+          type: integer
+          default: 7
+        camara_mode:
+          type: string
+          enum: [simulator, provider]
+        secrets_configured:
+          type: object
+          additionalProperties:
+            type: boolean
+          description: Booleans only — never secret values
+
+    AdminConfigUpdate:
+      type: object
+      properties:
+        trip_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 7
+        camara_mode:
+          type: string
+          enum: [simulator, provider]
+
+    CamaraCloudEvent:
+      $ref: "../schemas/CamaraCloudEvent.json"
