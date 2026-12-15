@@ -33,17 +33,18 @@ Legend: `[x]` done · `[ ]` pending
 ## Phase 2 — Backend, security, telecom (Gate G2)
 
 - [x] Owner bootstrap, cryptographic WebAuthn (`go-webauthn/webauthn`), sessions, FIDO2 step-up & server-side `step-up/clear` (WP-01, UXP-21)
-- [x] Fail-closed `PostgresStore` + non-superuser `geo_app` RLS + `011`/`012` migrations (WP-02, WP-08)
+- [x] Fail-closed `PostgresStore` + non-superuser `geo_app` RLS + `011`/`012` migrations + full Postgres RLS persistence for `trips`, `trip_points`, `alerts`, and `camara_subscriptions` (WP-02, WP-08)
 - [x] Consent persistence & enforcement on live, trip, and CAMARA paths (WP-03)
 - [x] Device enroll confirm returns `device_id` + one-time `device_token`/`ingest_secret`; per-frame HMAC & session-authed `/ws/v1/live` (WP-06)
 - [x] Live-only telemetry ingest + Redis TTL (authenticated Redis); revoke clears live keys
 - [x] Durable Postgres `trip_points` ack-after-commit + idempotent `seq` + dual-field transitional ack (WP-04)
-- [x] Geospatial helpers + live `DetectTransition` geofence evaluation & `alert.event` emission + confidence engine v1 (WP-09)
+- [x] Geospatial helpers + live `DetectTransition` geofence evaluation & `alert.event` emission + confidence engine v1 integrating persisted `camara_evidence` (WP-09)
 - [x] CAMARA simulator + bridge atomic `TryClaim` Postgres/memory webhook dedup + consent gating (WP-12)
-- [x] Concurrent cached `GET /api/v1/admin/health` probes (`ingest-gateway`, `camara-bridge`, simulated CAMARA upstream, Postgres, Redis) with latency/timeout budgets (WP-13)
-- [x] Non-JSON CSRF closure, `__Host-` prod cookies, recovery 429 throttle, `MaxBytesReader`, trusted-proxy RealIP (WP-05, WP-12)
+- [x] Concurrent cached `GET /api/v1/admin/health` probes (`ingest-gateway`, `camara-bridge`, simulated CAMARA upstream, Postgres, Redis) + live admin ops endpoints (`/carriers`, `/subscriptions`, `/events`, `/metrics`, `/backups`, `/config`, `/audit`) (WP-13)
+- [x] Non-JSON CSRF closure, `__Host-` prod cookies, recovery 429 throttle, `MaxBytesReader`, trusted-proxy RealIP, and owner-scoped server-side `Idempotency-Key` middleware (24h replay / 409 conflict) (WP-05, WP-12)
 - [x] Privacy redaction (attributes + log message body), location `no-store`, Prometheus `/metrics`, hash-chained `audit_events` (WP-11)
-- [x] Go package tests green under `-race` + live non-superuser `geo_app` PostGIS RLS test
+- [x] Least-privilege `geo_maintenance` retention purge CLI (`scripts/retention.go`) + Helm daily `CronJob` (`retention-cronjob.yaml`) + `make retention-purge`
+- [x] Go package tests green under `-race` + live non-superuser `geo_app` PostGIS RLS test + live `geo_maintenance` retention test + Go throughput benchmarks
 - [x] Compose soak (`make soak`) — loopback-only ports, authenticated Redis, `geo_app` DB, `/readyz` + `/metrics` + 401 recording guard + migrate verify
 - [ ] Hardware FIDO2 physical-key UX polish on real authenticators
 
@@ -53,10 +54,10 @@ Legend: `[x]` done · `[ ]` pending
 
 - [x] `@geo/ui` / `@geo/maps` / `@geo/config` / `@geo/api-client`
 - [x] Focus rings surviving elevation + 44px hit targets + verified WCAG AA light-theme contrast pairs + `--on-accent` (UXP-05, UXP-06)
-- [x] Public / user / admin shells with five-state UI, single `<h1>`, `<SkipLink>`, `<main id="main-content">`, and screen titles (UXP-14, UXP-15, UXP-19, UXP-20)
+- [x] Public / user / admin shells with five-state UI, single `<h1>`, `<SkipLink>`, `<main id="main-content">`, independent mobile scroll container (`AppShell`), and screen titles (UXP-14, UXP-15, UXP-19, UXP-20)
 - [x] PWA installable build with product-mark + separate safe-zone maskable icons and lazy-split user bundle (< 200 KB gzip entry, 0 `maplibre` in entry) (UXP-18, UXP-22)
 - [x] Vite proxies to core-api / ingest-gateway
-- [x] Live Playwright viewport matrix against running servers (`GEO_E2E_LIVE=1`)
+- [x] Live Playwright viewport matrix against running servers (`GEO_E2E_LIVE=1` — 118/118 passing across 9 specs on `mobile-360` & `laptop-1280`)
 
 ---
 
@@ -65,36 +66,36 @@ Legend: `[x]` done · `[ ]` pending
 - [x] Browser geolocation agent + map recording indicator + empty-state actions, non-obscuring Devices sheet, keyboard Zoom/Recenter, token Legend, and on-origin/blank basemap (UXP-01, UXP-04)
 - [x] Wire Home/Devices/Places/Alerts/Trips/Trust/Enroll/Map to live APIs (TanStack Query), including real enrollment token + scannable SVG QR (UXP-03)
 - [x] Setup/Login/Recovery public pages wired with copy/download/ack recovery codes and clean owner copy (UXP-02, UXP-07, UXP-11, UXP-12)
-- [x] Admin Overview/Health/Carriers/Audit wired with live vs "Not live" sample nav split, 360px wrapping/disclosed nav, WP-13 health probe UI, and reload-persistent server-authoritative step-up (UXP-13, UXP-17, UXP-21)
+- [x] Admin Console fully live across all 9 operational sections (Overview, Health, Carriers, Subscriptions CRUD, Events, Metrics, Audit, Backups, Config) with 360px primary+More nav, WP-13 health probe UI, Simulated vs Provider badges, and reload-persistent server-authoritative step-up (UXP-13, UXP-17, UXP-21)
 - [x] Real WebAuthn attestation/assertion serialization, `__Host-geo_csrf`, `503` vs offline reload guidance, `429`/`consent_denied` UX, session-cookie `/ws/v1/live` + live marker pulse + `alert.event` (UX-1..UX-11, UXP-08..UXP-11, UXP-16)
 - [x] Terra Draw circle geofence editor + keyboard coordinate form (empty initial center, save lock while pending)
 - [x] Production-shaped geofence (circle + PostGIS polygon `geom`)/trip/alert handlers + Redis live locations + trust
 - [x] Bugbot P1 infra/security fixes (nginx ws routing, geolocation policy, webhook hardening)
 - [x] Wire Settings/Notifications/Privacy/Security to live auth/consents/sessions APIs
 - [x] PMTiles protocol + `resolveBasemapStyle` / `VITE_PMTILES_URL` hook (region packs owner-hosted; never precached in SW)
-- [x] Axe smoke Playwright specs (`tests/e2e/specs/axe-smoke.spec.ts`) + `@geo/api-client` (31) and `@geo/maps` (14) Node 22 unit test suites
+- [x] Full live Playwright E2E + axe WCAG 2.2 AA suites (9 specs, 118/118 tests) + `@geo/api-client` (35) and `@geo/maps` (14) Node 22 unit test suites
 
 ---
 
 ## Phase 5 — Native mobile applications (Gate G5)
 
-- [x] Android + iOS scaffolds with permission/stream fixes
-- [x] Device load harness
+- [x] Android + iOS scaffolds with permission/stream fixes (including Swift 5.9/6 `AgentLocationManager` concurrency fixes)
+- [x] Device load harness + `k6-smoke.js` aligned to live contract endpoints
 - [ ] Physical device validation
-- [ ] CI macOS iOS compile job
+- [x] CI macOS iOS compile job (`ios-compile` passed on `macos-15` Xcode Simulator build in GitHub Actions)
 
 ---
 
 ## Phase 6 — Validation & release (Gate G6)
 
-- [x] Unit/integration Go suites (`go test -race ./...` + live PostGIS RLS + live authenticated Redis TTL)
+- [x] Unit/integration Go suites (`go test -race ./...` + live PostGIS RLS + live authenticated Redis TTL + Go throughput benchmarks)
 - [x] OpenAPI/AsyncAPI reconciled with `chi.Walk` contract test (`TestOpenAPICoversAllCoreAPIRoutes`) & Redocly lint (0 errors) (WP-07, WP-13)
-- [x] Playwright scaffold + hardened soak script evidence
-- [x] Helm probes, pre-install/upgrade migrate hook Job, `/ws` -> `ingest-gateway`, Redis secretRef, `replicaCount: 1`, WP-13 probe URLs (WP-10, WP-13)
+- [x] Live Playwright E2E + axe CI workflow & hardened soak script evidence
+- [x] Helm probes, pre-install/upgrade migrate hook Job, daily `retention` CronJob, `/ws` -> `ingest-gateway`, Redis secretRef, `replicaCount: 1`, WP-13 probe URLs (WP-10, WP-13)
 - [x] `docs/release/EVIDENCE.md` + `LIMITATIONS.md`
+- [x] GitHub Actions green on consolidated completion PR #54 (8/8 checks merged to `develop`)
 - [ ] Optional 50k-device scale bench
 - [ ] Production deploy (requires explicit authorization)
-- [ ] GitHub Actions green on consolidated PR (verifying upon push)
 
 ---
 

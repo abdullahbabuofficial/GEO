@@ -5,7 +5,7 @@ const PUBLIC_BASE = process.env.GEO_PUBLIC_URL ?? "http://127.0.0.1:5173";
 const ADMIN_BASE = process.env.GEO_ADMIN_URL ?? "http://127.0.0.1:5175";
 
 const userRoutes = [
-  "/app",
+  "/app/",
   "/app/map",
   "/app/devices",
   "/app/enroll",
@@ -25,7 +25,7 @@ const publicRoutes = ["/", "/setup", "/login", "/recovery", "/offline"];
 
 const adminRoutes = [
   "/admin/step-up",
-  "/admin",
+  "/admin/",
   "/admin/health",
   "/admin/carriers",
   "/admin/subscriptions",

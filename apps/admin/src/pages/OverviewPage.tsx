@@ -8,6 +8,7 @@ import {
   isServiceUnavailable,
 } from '@geo/api-client';
 import { ADMIN_ROUTES } from '@geo/config';
+import { EvidenceModeBadge } from '../components/EvidenceModeBadge';
 import { AdminDemoPage } from './AdminDemoPage';
 
 function statusTextClass(status?: string): string {
@@ -108,10 +109,11 @@ export function OverviewPage() {
         <div className="rounded-geo border border-border bg-surface p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-text-muted">Carrier mode</p>
-            {carriersQ.data?.mode === 'simulator' ? (
-              <span className="geo-mono rounded-md border border-warning/40 bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                Simulated
-              </span>
+            {carriersQ.data ? (
+              <EvidenceModeBadge
+                simulated={carriersQ.data.simulated ?? carriersQ.data.mode === 'simulator'}
+                compact
+              />
             ) : null}
           </div>
           <p className="mt-2 font-mono text-2xl text-accent">

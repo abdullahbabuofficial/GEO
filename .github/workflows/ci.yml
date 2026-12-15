@@ -2,9 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [main, "cursor/**"]
+    branches: [main, develop, "cursor/**"]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -23,15 +23,19 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: go vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go vet ./scripts/retention.go
       - name: gofmt check
         run: |
           # Format only packages discovered by the Go toolchain (ignore Dockerfiles etc.)
           dirs="$(go list -f '{{.Dir}}' ./...)"
-          out="$(echo "$dirs" | xargs -r gofmt -l)"
-          if [ -n "$out" ]; then
+          out="$(printf '%s\n' "$dirs" | xargs -r gofmt -l)"
+          out_ret="$(gofmt -l scripts/retention.go)"
+          if [ -n "$out" ] || [ -n "$out_ret" ]; then
             echo "gofmt needed on:"
-            echo "$out"
+            [ -n "$out" ] && echo "$out"
+            [ -n "$out_ret" ] && echo "$out_ret"
             exit 1
           fi
 
@@ -43,10 +47,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: go test
-        run: go test ./...
+      - name: go test -race
+        run: go test -race -timeout=15m ./...
 
   typecheck:
+    name: web-verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,24 +60,50 @@ jobs:
           node-version-file: .nvmrc
       - name: enable pnpm
         run: corepack enable && corepack prepare pnpm@9.15.0 --activate
-      - name: install (if lockfile/packages exist)
+      - name: install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: typecheck workspace
+        run: pnpm -r --if-present typecheck
+      - name: unit test packages
+        run: pnpm --filter "./packages/*" --if-present test
+      - name: build packages and apps
+        run: pnpm -r --filter "./packages/*" --filter "./apps/*" build
+      - name: UXP-18 bundle gate
+        shell: bash
         run: |
-          if [ -f pnpm-lock.yaml ] || [ -f package.json ]; then
-            pnpm install --frozen-lockfile || pnpm install
-          else
-            echo "No JS workspace yet; skip"
+          set -euo pipefail
+          shopt -s nullglob
+          entries=(apps/user/dist/assets/index-*.js)
+          if [ "${#entries[@]}" -eq 0 ]; then
+            echo "UXP-18 FAIL: no apps/user/dist/assets/index-*.js entry bundle found"
+            exit 1
           fi
-      - name: typecheck when packages exist
-        run: |
-          if [ -f package.json ] && grep -q '"typecheck"' package.json; then
-            # Skip gracefully when workspace packages are stubs without tsconfig
-            pnpm -r --if-present typecheck || {
-              echo "typecheck skipped or partial (packages may be incomplete)"
-              exit 0
-            }
-          else
-            echo "No typecheck script; skip"
+          for entry in "${entries[@]}"; do
+            gz_bytes="$(gzip -c "$entry" | wc -c | tr -d '[:space:]')"
+            echo "UXP-18 entry=${entry} gzip_bytes=${gz_bytes} (limit < 204800)"
+            if [ "$gz_bytes" -ge 204800 ]; then
+              echo "UXP-18 FAIL: ${entry} gzipped size ${gz_bytes} >= 204800 bytes (200 KiB)"
+              exit 1
+            fi
+            maplibre_hits="$(grep -ci 'maplibre' "$entry" || true)"
+            echo "UXP-18 entry=${entry} maplibre_hits=${maplibre_hits}"
+            if [ "$maplibre_hits" -ne 0 ]; then
+              echo "UXP-18 FAIL: ${entry} contains ${maplibre_hits} occurrence(s) of maplibre"
+              exit 1
+            fi
+          done
+          sw_file="apps/user/dist/sw.js"
+          if [ ! -f "$sw_file" ]; then
+            echo "UXP-18 FAIL: ${sw_file} missing"
+            exit 1
           fi
+          pmtiles_hits="$(grep -ci 'pmtiles' "$sw_file" || true)"
+          echo "UXP-18 sw=${sw_file} pmtiles_hits=${pmtiles_hits}"
+          if [ "$pmtiles_hits" -ne 0 ]; then
+            echo "UXP-18 FAIL: ${sw_file} contains ${pmtiles_hits} occurrence(s) of pmtiles"
+            exit 1
+          fi
+          echo "UXP-18 bundle gate OK"
 
   contracts:
     runs-on: ubuntu-latest
@@ -81,24 +112,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: validate OpenAPI (best-effort)
-        run: |
-          set +e
-          specs=$(find contracts/openapi -type f \( -name '*.yaml' -o -name '*.yml' -o -name '*.json' \) 2>/dev/null)
-          if [ -z "$specs" ]; then
-            echo "No OpenAPI specs yet; skip"
-            exit 0
-          fi
-          if npx --yes @redocly/cli@1 lint $specs; then
-            echo "redocly lint ok"
-            exit 0
-          fi
-          if npx --yes @apidevtools/swagger-cli@4 validate $specs; then
-            echo "swagger-cli validate ok"
-            exit 0
-          fi
-          echo "OpenAPI validators unavailable or specs incomplete; skipping gracefully"
-          exit 0
+      - name: lint OpenAPI specification
+        run: npx --yes @redocly/cli@1 lint contracts/openapi/openapi.yaml
 
   migrate:
     runs-on: ubuntu-latest
@@ -130,6 +145,57 @@ jobs:
         env:
           DATABASE_URL: postgres://geo:geo_ci@localhost:5432/geo_sentinel?sslmode=disable
         run: go run ./scripts/migrate.go status
+      - name: verify migrations
+        env:
+          DATABASE_URL: postgres://geo:geo_ci@localhost:5432/geo_sentinel?sslmode=disable
+        run: go run ./scripts/migrate.go verify
+      - name: verify geo_app is NOSUPERUSER NOBYPASSRLS
+        env:
+          DATABASE_URL: postgres://geo:geo_ci@localhost:5432/geo_sentinel?sslmode=disable
+        run: |
+          set -euo pipefail
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          fi
+          role_flags="$(psql "$DATABASE_URL" -tAc "SELECT rolsuper || ',' || rolbypassrls || ',' || rolcanlogin FROM pg_roles WHERE rolname = 'geo_app'")"
+          echo "geo_app flags (rolsuper,rolbypassrls,rolcanlogin): ${role_flags}"
+          if [ "${role_flags}" != "false,false,true" ]; then
+            echo "ERROR: expected geo_app to be NOSUPERUSER NOBYPASSRLS LOGIN (false,false,true), got '${role_flags}'"
+            exit 1
+          fi
+      - name: PostgresStore non-superuser RLS integration test
+        env:
+          GEO_TEST_DATABASE_URL: postgres://geo_app:geo_app_dev_change_me@localhost:5432/geo_sentinel?sslmode=disable
+        run: go test -v -count=1 ./internal/auth -run TestPostgresStoreIntegration
+      - name: verify geo_maintenance retention CLI dry-run
+        env:
+          MAINTENANCE_DATABASE_URL: postgres://geo_maintenance:geo_maint_dev_change_me@localhost:5432/geo_sentinel?sslmode=disable
+        run: go run ./scripts/retention.go --dry-run
+
+  ios-compile:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: validate Package.swift and build for iOS Simulator
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          swift package dump-package > /dev/null
+          # Move the stub .xcodeproj aside so xcodebuild loads Package.swift directly.
+          if [ -d GeoSentinelAgent.xcodeproj ]; then
+            mv GeoSentinelAgent.xcodeproj "${RUNNER_TEMP}/GeoSentinelAgent.xcodeproj"
+            trap 'mv "${RUNNER_TEMP}/GeoSentinelAgent.xcodeproj" GeoSentinelAgent.xcodeproj 2>/dev/null || true' EXIT
+          fi
+          xcodebuild -list
+          xcodebuild build-for-testing \
+            -scheme GeoSentinelAgent \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
 
   playwright:
     runs-on: ubuntu-latest
@@ -140,15 +206,53 @@ jobs:
           node-version-file: .nvmrc
       - name: enable pnpm
         run: corepack enable && corepack prepare pnpm@9.15.0 --activate
-      - name: playwright scaffold placeholder
-        working-directory: tests/e2e
+      - name: install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: build packages and apps
+        run: pnpm -r --filter "./packages/*" --filter "./apps/*" build
+      - name: install Playwright Chromium
+        run: pnpm --filter @geo/e2e exec playwright install --with-deps chromium
+      - name: run live Playwright E2E and axe WCAG 2.2 AA suite
+        shell: bash
         run: |
-          if [ ! -f package.json ]; then
-            echo "e2e package missing"
-            exit 1
-          fi
-          echo "Playwright scaffold present; full browser install deferred until apps ship"
-          node -e "const p=require('./package.json'); console.log('e2e package', p.name, p.version)"
+          set -euo pipefail
+          PIDS=""
+          cleanup() {
+            for p in $PIDS; do
+              pkill -TERM -P "$p" 2>/dev/null || true
+              kill -TERM "$p" 2>/dev/null || true
+            done
+            wait 2>/dev/null || true
+          }
+          trap cleanup EXIT INT TERM
+
+          pnpm --filter @geo/public preview --host 127.0.0.1 --port 4173 --strictPort >/tmp/preview-public.log 2>&1 &
+          PIDS="$PIDS $!"
+          pnpm --filter @geo/user preview --host 127.0.0.1 --port 4174 --strictPort >/tmp/preview-user.log 2>&1 &
+          PIDS="$PIDS $!"
+          pnpm --filter @geo/admin preview --host 127.0.0.1 --port 4175 --strictPort >/tmp/preview-admin.log 2>&1 &
+          PIDS="$PIDS $!"
+
+          for url in http://127.0.0.1:4173/ http://127.0.0.1:4174/app/ http://127.0.0.1:4175/admin/; do
+            ready=0
+            for _ in $(seq 1 40); do
+              if curl -fsS "$url" >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 0.5
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "Preview server failed to become ready: $url" >&2
+              exit 1
+            fi
+          done
+
+          GEO_E2E_LIVE=1 \
+            GEO_PUBLIC_URL=http://127.0.0.1:4173 \
+            GEO_USER_URL=http://127.0.0.1:4174 \
+            GEO_ADMIN_URL=http://127.0.0.1:4175 \
+            pnpm --filter @geo/e2e exec playwright test --project=mobile-360 --project=laptop-1280
 
   security:
     runs-on: ubuntu-latest

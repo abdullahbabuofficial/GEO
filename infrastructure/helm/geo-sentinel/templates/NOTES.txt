@@ -10,7 +10,7 @@ Dependencies (not bundled by default — see Chart.yaml notes):
   - Redis without AOF/RDB for live location TTL
 
 Required secrets:
-  - {{ .Values.postgresql.existingSecret }} (keys: {{ .Values.postgresql.databaseUrlSecretKey | default "database-url" }}, {{ .Values.postgresql.migrateDatabaseUrlSecretKey | default "migrate-database-url" }})
+  - {{ .Values.postgresql.existingSecret }} (keys: {{ .Values.postgresql.databaseUrlSecretKey | default "database-url" }}, {{ .Values.postgresql.migrateDatabaseUrlSecretKey | default "migrate-database-url" }}, {{ .Values.retention.maintenanceDatabaseUrlSecretKey | default "maintenance-database-url" }})
   - {{ .Values.redis.existingSecret }} (key: {{ .Values.redis.redisUrlSecretKey | default "redis-url" }})
 
 Migrations:
@@ -18,4 +18,11 @@ Migrations:
   Executed automatically via Helm pre-install/pre-upgrade Job hook (`migrate up`).
   {{- else }}
   Run manually before first traffic: go run ./scripts/migrate.go up
+  {{- end }}
+
+Retention:
+  {{- if .Values.retention.enabled }}
+  Scheduled CronJob (`{{ .Values.retention.schedule | default "15 3 * * *" }}`, trips={{ .Values.retention.tripDays | default 7 }}d, audit={{ .Values.retention.auditDays | default 90 }}d, dedup={{ .Values.retention.dedupDays | default 7 }}d) using least-privilege geo_maintenance.
+  {{- else }}
+  Run manually: MAINTENANCE_DATABASE_URL=... go run ./scripts/retention.go
   {{- end }}

@@ -36,6 +36,11 @@ redis:
   redisUrlSecretKey: redis-url
   # Must remain non-persistent (appendonly no) for live location.
 
+adminAuth:
+  # Optional shared internal secret for core-api <-> camara-bridge / ingest-gateway admin calls.
+  existingSecret: geo-sentinel-admin
+  tokenSecretKey: admin-token
+
 migrations:
   enabled: true
   image:
@@ -43,6 +48,36 @@ migrations:
     tag: "0.1.0"
     pullPolicy: IfNotPresent
   backoffLimit: 3
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+retention:
+  enabled: true
+  schedule: "15 3 * * *"
+  timeZone: "Etc/UTC"
+  tripDays: 7
+  auditDays: 90
+  dedupDays: 7
+  maintenanceDatabaseUrlSecretKey: maintenance-database-url
+  # Dedicated image built from scripts/retention.go (ENTRYPOINT ["/service"]).
+  # Build: docker build -f infrastructure/docker/Dockerfile.golang \
+  #   --build-arg SERVICE=retention --build-arg PACKAGE=./scripts/retention.go \
+  #   -t geo-sentinel/retention:0.1.0 .
+  image:
+    repository: geo-sentinel/retention
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  command: []
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  backoffLimit: 2
   activeDeadlineSeconds: 300
   resources:
     requests:

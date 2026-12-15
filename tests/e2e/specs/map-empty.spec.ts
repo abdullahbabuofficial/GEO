@@ -102,7 +102,7 @@ test.describe("empty map actions", () => {
     expect(legend, "map legend has a layout box").toBeTruthy();
     expectInsideViewport(legend as Box, page.viewportSize());
 
-    const tools = page.getByRole("group", { name: "Map tools" });
+    const tools = page.getByRole("group", { name: "Map controls" });
     for (const name of ["Zoom in", "Zoom out", "Recenter"]) {
       const button = tools.getByRole("button", { name });
       await expect(button).toBeVisible();
@@ -179,8 +179,8 @@ test.describe("empty map actions", () => {
 
   test("axe on the signed-in empty map", async ({ page }) => {
     await page.goto(`${USER_BASE}/app/map`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { name: "No live positions" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start live" })).toBeVisible();
-    await expect(page.locator(".maplibregl-canvas")).toBeVisible();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
       .analyze();

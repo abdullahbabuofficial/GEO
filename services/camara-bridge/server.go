@@ -60,9 +60,11 @@ func (s *Server) Handler() http.Handler {
 	// Carrier webhook — Geofencing Subscriptions 0.6.0 CloudEvents.
 	mux.HandleFunc("POST /webhooks/camara", s.handleCamaraWebhook)
 
-	// Admin-facing status (simulated vs provider) — requires X-Geo-Admin-Token.
+	// Admin-facing status & subscription lifecycle (simulated vs provider) — requires X-Geo-Admin-Token.
 	mux.HandleFunc("GET /admin/status", s.withAdmin(s.handleAdminStatus))
 	mux.HandleFunc("GET /admin/subscriptions/quota", s.withAdmin(s.handleQuota))
+	mux.HandleFunc("POST /admin/subscriptions", s.withAdmin(s.handleCreateSubscription))
+	mux.HandleFunc("DELETE /admin/subscriptions/{id}", s.withAdmin(s.handleDeleteSubscription))
 
 	// Location Verification 3.1.0 / SIM Swap 2.2.0 — same admin token gate as /admin/*.
 	mux.HandleFunc("POST /v1/verify-location", s.withAdmin(s.handleVerifyLocation))
@@ -222,6 +224,92 @@ func (s *Server) handleSimSwap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EventType   string   `json:"event_type"`
+		CallbackURL string   `json:"callback_url"`
+		PhoneNumber string   `json:"phone_number"`
+		Latitude    *float64 `json:"latitude"`
+		Longitude   *float64 `json:"longitude"`
+		RadiusM     *float64 `json:"radius_m"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
+		return
+	}
+	eventType := strings.TrimSpace(req.EventType)
+	if eventType == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "event_type required"})
+		return
+	}
+	if !strings.HasPrefix(eventType, "org.camaraproject.geofencing.") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only geofencing subscription event types are supported upstream"})
+		return
+	}
+	phone := strings.TrimSpace(req.PhoneNumber)
+	if phone == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "phone_number required for upstream subscription"})
+		return
+	}
+	if req.Latitude == nil || req.Longitude == nil || req.RadiusM == nil ||
+		*req.Latitude < -90 || *req.Latitude > 90 || *req.Longitude < -180 || *req.Longitude > 180 || *req.RadiusM <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid latitude, longitude, and positive radius_m required"})
+		return
+	}
+	sink := strings.TrimSpace(req.CallbackURL)
+	if sink == "" {
+		sink = "http://camara-bridge:8082/webhooks/camara"
+	}
+	sub, err := s.provider.CreateGeofenceSubscription(r.Context(), CreateSubscriptionRequest{
+		PhoneNumber: phone,
+		Area: CircleArea{
+			Latitude:  *req.Latitude,
+			Longitude: *req.Longitude,
+			RadiusM:   *req.RadiusM,
+		},
+		SinkURL: sink,
+		Types:   []string{eventType},
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if s.life != nil {
+		s.life.Track(sub)
+	}
+	mode := s.provider.Mode()
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id":          sub.ID,
+		"external_id": sub.ID,
+		"status":      "active",
+		"mode":        mode,
+		"simulated":   mode != ModeProvider,
+	})
+}
+
+func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id required"})
+		return
+	}
+	var err error
+	if s.life != nil {
+		err = s.life.Cancel(r.Context(), id)
+	} else {
+		err = s.provider.DeleteGeofenceSubscription(r.Context(), id)
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "status 404") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

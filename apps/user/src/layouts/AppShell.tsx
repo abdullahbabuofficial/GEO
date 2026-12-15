@@ -165,7 +165,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-full flex-col lg:flex-row">
+    <div className="flex h-full flex-col overflow-hidden lg:flex-row">
       <SkipLink />
 
       <aside className="hidden w-60 shrink-0 border-r border-border bg-surface/80 p-4 lg:flex lg:flex-col">
@@ -194,7 +194,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-border bg-surface/70 px-4 py-2 backdrop-blur lg:hidden">
+        <header className="flex shrink-0 items-center justify-between border-b border-border bg-surface/70 px-4 py-2 backdrop-blur lg:hidden">
           <div>
             <p className="geo-mono text-[10px] uppercase tracking-[0.25em] text-accent">
               GEO Sentinel
@@ -220,7 +220,7 @@ export function AppShell() {
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
           >
             <span>You&apos;re offline — showing cached interface only.</span>
             <Link
@@ -236,7 +236,7 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        <div className="sticky bottom-0 z-30 border-t border-border bg-surface/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur lg:hidden">
+        <div className="z-30 shrink-0 border-t border-border bg-surface/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur lg:hidden">
           <NavItems />
         </div>
       </div>
