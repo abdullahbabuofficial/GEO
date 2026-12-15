@@ -1,8 +1,8 @@
 module github.com/abdullahbabuofficial/GEO
 
-go 1.23.0
+go 1.26.12
 
-toolchain go1.23.4
+toolchain go1.26.12
 
 require (
 	github.com/go-chi/chi/v5 v5.2.1
