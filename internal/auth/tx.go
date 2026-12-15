@@ -19,8 +19,9 @@ type txCtxKey struct{}
 type hookCtxKey struct{}
 
 type commitHooks struct {
-	mu  sync.Mutex
-	fns []func()
+	mu   sync.Mutex
+	fns  []func()
+	done []func(committed bool)
 }
 
 // ContextWithCommitHooks attaches a list of callbacks that run only after the
@@ -63,6 +64,46 @@ func RunAfterCommit(ctx context.Context) {
 	h.mu.Unlock()
 	for _, fn := range fns {
 		fn()
+	}
+}
+
+// HasCommitHooks reports whether ctx will defer OnTxDone until RunTxDone.
+func HasCommitHooks(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	_, ok := ctx.Value(hookCtxKey{}).(*commitHooks)
+	return ok
+}
+
+// OnTxDone runs fn when the request transaction finishes. committed is false
+// when the transaction rolls back. Without hooks, fn runs immediately as committed.
+func OnTxDone(ctx context.Context, fn func(committed bool)) {
+	if fn == nil {
+		return
+	}
+	h, _ := ctx.Value(hookCtxKey{}).(*commitHooks)
+	if h == nil {
+		fn(true)
+		return
+	}
+	h.mu.Lock()
+	h.done = append(h.done, fn)
+	h.mu.Unlock()
+}
+
+// RunTxDone runs callbacks registered with OnTxDone. It is safe to call once.
+func RunTxDone(ctx context.Context, committed bool) {
+	h, _ := ctx.Value(hookCtxKey{}).(*commitHooks)
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	fns := h.done
+	h.done = nil
+	h.mu.Unlock()
+	for _, fn := range fns {
+		fn(committed)
 	}
 }
 

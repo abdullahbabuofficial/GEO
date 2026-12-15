@@ -34,8 +34,10 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 				return
 			}
 			committed := false
+			var ctx context.Context
 			defer func() {
 				if rec := recover(); rec != nil {
+					auth.RunTxDone(ctx, false)
 					rb, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 					_ = tx.Rollback(rb)
 					cancel()
@@ -59,9 +61,10 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 				}
 			}
 			cw := &captureWriter{header: make(http.Header)}
-			ctx := auth.ContextWithCommitHooks(auth.ContextWithTx(r.Context(), tx))
+			ctx = auth.ContextWithCommitHooks(auth.ContextWithTx(r.Context(), tx))
 			next.ServeHTTP(cw, r.WithContext(ctx))
 			if cw.status >= 500 {
+				auth.RunTxDone(ctx, false)
 				cw.flush(w)
 				return
 			}
@@ -74,15 +77,18 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 				// with 503. A failed commit of a successful handler stays 503.
 				var pgErr *pgconn.PgError
 				if errors.As(err, &pgErr) && pgErr.Code == "25P02" {
+					auth.RunTxDone(ctx, false)
 					cw.flush(w)
 					return
 				}
 				log.Printf("request transaction: commit failed")
+				auth.RunTxDone(ctx, false)
 				writeServiceUnavailable(w)
 				return
 			}
 			committed = true
 			auth.RunAfterCommit(ctx)
+			auth.RunTxDone(ctx, true)
 			cw.flush(w)
 		})
 	}

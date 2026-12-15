@@ -13,12 +13,11 @@ import (
 	"github.com/abdullahbabuofficial/GEO/internal/geospatial"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
-// geofenceCacheMu serializes refreshes of the in-memory geofence map.
-// Each refresh reads the committed row, so a slower hook cannot overwrite a
-// later commit with the snapshot from its own request.
+// geofenceCacheMu is held from the moment a geofence write is accepted until
+// the request transaction finishes. Memory is updated from that request's
+// snapshot only after commit, in the same order as the commits.
 var geofenceCacheMu sync.Mutex
 
 type geofenceCreateBody struct {
@@ -85,7 +84,7 @@ func (a *API) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	auth.AfterCommit(r.Context(), func() { a.rememberGeofence(g, false) })
+	a.scheduleGeofenceMemory(r.Context(), g, false)
 	writeJSON(w, http.StatusCreated, g)
 }
 
@@ -171,7 +170,7 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	auth.AfterCommit(r.Context(), func() { a.rememberGeofence(g, false) })
+	a.scheduleGeofenceMemory(r.Context(), g, false)
 	writeJSON(w, http.StatusOK, g)
 }
 
@@ -194,7 +193,7 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	auth.AfterCommit(r.Context(), func() { a.rememberGeofence(Geofence{ID: id, OwnerID: sess.OwnerID}, true) })
+	a.scheduleGeofenceMemory(r.Context(), Geofence{ID: id, OwnerID: sess.OwnerID}, true)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -328,91 +327,29 @@ func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) e
 	})
 }
 
-// rememberGeofence updates the process map after the request transaction
-// commits. With a pool it re-reads the row under geofenceCacheMu. Without a
-// pool it applies the request snapshot, which is the only copy.
-func (a *API) rememberGeofence(snapshot Geofence, remove bool) {
+// scheduleGeofenceMemory applies the request snapshot after the request
+// transaction commits, and leaves memory unchanged when it rolls back.
+// The cache lock is held from here until that finish callback, so a later
+// geofence commit cannot update memory first and then lose to this snapshot.
+// Enabled is taken from the snapshot. The SQL active column also stores that
+// flag, so a reload cannot tell a disabled fence from a soft-deleted one.
+func (a *API) scheduleGeofenceMemory(ctx context.Context, snapshot Geofence, remove bool) {
 	geofenceCacheMu.Lock()
-	defer geofenceCacheMu.Unlock()
-	if a.DB == nil {
-		if remove {
-			a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
-			return
-		}
-		a.resources().PutGeofence(snapshot)
-		return
-	}
-	g, ok, err := a.loadCommittedGeofence(snapshot.OwnerID, snapshot.ID)
-	if err != nil {
-		log.Printf("geofence cache refresh failed")
-		return
-	}
-	if !ok {
-		a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
-		return
-	}
-	a.resources().PutGeofence(g)
-}
-
-func (a *API) loadCommittedGeofence(ownerID, id string) (Geofence, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	var g Geofence
-	var found bool
-	err := auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
-		var lat, lon, radius *float64
-		var geojson *string
-		var triggersRaw []byte
-		var active bool
-		err := q.QueryRow(ctx, `
-			SELECT name,
-			       COALESCE(metadata->>'description', ''),
-			       CASE WHEN center IS NULL THEN NULL ELSE ST_Y(center::geometry) END,
-			       CASE WHEN center IS NULL THEN NULL ELSE ST_X(center::geometry) END,
-			       radius_m,
-			       CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom::geometry) END,
-			       active,
-			       created_at,
-			       updated_at,
-			       COALESCE(metadata->'triggers', '[]'::jsonb)
-			FROM geofences
-			WHERE id = $1::uuid
-		`, id).Scan(
-			&g.Name, &g.Description, &lat, &lon, &radius, &geojson, &active, &g.CreatedAt, &g.UpdatedAt, &triggersRaw,
-		)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		g.ID = id
-		g.OwnerID = ownerID
-		g.Enabled = true
-		if lat != nil && lon != nil {
-			g.Center = &LatLng{Latitude: *lat, Longitude: *lon}
-		}
-		if radius != nil {
-			g.RadiusM = radius
-		}
-		if geojson != nil && *geojson != "" {
-			if err := json.Unmarshal([]byte(*geojson), &g.Geometry); err != nil {
-				return err
+	apply := func(committed bool) {
+		if committed {
+			if remove {
+				a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
+			} else {
+				a.resources().PutGeofence(snapshot)
 			}
 		}
-		if len(triggersRaw) > 0 {
-			_ = json.Unmarshal(triggersRaw, &g.Triggers)
-		}
-		if len(g.Triggers) == 0 {
-			g.Triggers = []string{"enter", "exit"}
-		}
-		found = true
-		return nil
-	})
-	if err != nil {
-		return Geofence{}, false, err
+		geofenceCacheMu.Unlock()
 	}
-	return g, found, nil
+	if auth.HasCommitHooks(ctx) {
+		auth.OnTxDone(ctx, apply)
+		return
+	}
+	apply(true)
 }
 
 func writePersistError(w http.ResponseWriter, err error) {
