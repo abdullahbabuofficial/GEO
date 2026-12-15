@@ -33,8 +33,10 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 		pool.Close()
 		return nil, nil, fmt.Errorf("%w: %v", ErrDBUnavailable, err)
 	}
+	probeCtx, probeCancel := startupProbeContext(ctx)
+	defer probeCancel()
 	var ok bool
-	err = pool.QueryRow(ctx, `SELECT EXISTS (
+	err = pool.QueryRow(probeCtx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_name = 'owners'
 	)`).Scan(&ok)
@@ -46,7 +48,7 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 		return nil, nil, fmt.Errorf("%w: %v", ErrDBUnavailable, err)
 	}
 	var super, bypass bool
-	err = pool.QueryRow(ctx, `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&super, &bypass)
+	err = pool.QueryRow(probeCtx, `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&super, &bypass)
 	if err != nil {
 		pool.Close()
 		return nil, nil, fmt.Errorf("%w: role lookup failed: %v", ErrDBUnavailable, err)
@@ -90,6 +92,17 @@ func newAppPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return err == nil
 	}
 	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
+const startupProbeTimeout = 5 * time.Second
+
+// startupProbeContext bounds the schema and role checks. core-api calls
+// OpenStore with context.Background(), so those queries need their own deadline.
+func startupProbeContext(parent context.Context) (context.Context, context.CancelFunc) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	return context.WithTimeout(parent, startupProbeTimeout)
 }
 
 // pingWithBackoff retries the first connection so a slow Postgres start does

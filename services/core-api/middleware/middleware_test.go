@@ -343,3 +343,41 @@ func TestRecoveryLimiterReturns429OnSixthFailure(t *testing.T) {
 	require.Contains(t, rr6.Body.String(), "rate_limited")
 	require.Contains(t, rr6.Body.String(), "too_many_recovery_attempts")
 }
+
+type dbDownStore struct {
+	*auth.MemoryStore
+}
+
+func (dbDownStore) GetSessionByTokenHash(context.Context, []byte) (*auth.Session, error) {
+	return nil, auth.ErrDBUnavailable
+}
+
+func TestSessionMiddlewareDatabaseOutageIs503(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      dbDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	called := false
+	h := middleware.Session(svc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.False(t, called)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+
+	// A request with no session cookie is not an authenticated lookup.
+	called = false
+	plain := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	plainRR := httptest.NewRecorder()
+	h.ServeHTTP(plainRR, plain)
+	require.True(t, called)
+	require.Equal(t, http.StatusOK, plainRR.Code)
+}

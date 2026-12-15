@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -324,7 +325,14 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 			}
 			base = baseCookieName(base, "geo_session")
 			if c, ok := readCookieWithHostFallback(r, base); ok && c.Value != "" {
-				if sess, err := svc.ResolveSession(r.Context(), c.Value); err == nil {
+				sess, err := svc.ResolveSession(r.Context(), c.Value)
+				if errors.Is(err, auth.ErrDBUnavailable) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
+					return
+				}
+				if err == nil {
 					ctx := context.WithValue(r.Context(), SessionKey, sess)
 					r = r.WithContext(ctx)
 				}
