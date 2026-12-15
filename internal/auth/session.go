@@ -61,6 +61,12 @@ func isDatabaseFailure(err error) bool {
 	return false
 }
 
+// MapStoreError maps a missing row to unauthorized and a database failure to
+// ErrDBUnavailable so HTTP handlers can return 503.
+func MapStoreError(err error) error {
+	return lookupAuthErr(err)
+}
+
 // lookupAuthErr maps a missing row to 401 and a database failure to 503.
 // Any other lookup error stays unauthorized so a store bug cannot mint a session.
 func lookupAuthErr(err error) error {

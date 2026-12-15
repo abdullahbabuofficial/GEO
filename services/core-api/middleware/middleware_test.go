@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -404,6 +405,39 @@ func TestLogoutKeepsCookieWhenSessionStoreIsDown(t *testing.T) {
 	api := &handlers.API{Auth: svc, Store: svc.Store}
 	h := middleware.Session(svc)(http.HandlerFunc(api.Logout))
 
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+	for _, c := range rr.Result().Cookies() {
+		require.NotContains(t, c.Name, "geo_session")
+	}
+}
+
+type revokeDownStore struct {
+	*auth.MemoryStore
+}
+
+func (revokeDownStore) GetSessionByTokenHash(context.Context, []byte) (*auth.Session, error) {
+	exp := time.Now().Add(time.Hour)
+	return &auth.Session{ID: "sess-1", OwnerID: "owner-1", ExpiresAt: exp}, nil
+}
+
+func (revokeDownStore) RevokeSession(context.Context, string) error {
+	return errors.New("conn closed")
+}
+
+func TestLogoutRevokeDatabaseFailureIs503(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      revokeDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	api := &handlers.API{Auth: svc, Store: svc.Store}
+	h := middleware.Session(svc)(http.HandlerFunc(api.Logout))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
 	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
 	rr := httptest.NewRecorder()
