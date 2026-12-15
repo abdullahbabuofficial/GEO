@@ -137,8 +137,11 @@ test.describe("UXP-05 focus rings", () => {
     }
     await page.goto(`${USER_BASE}/app/settings`);
     const theme = page.getByRole("button", { name: /^Theme/ });
+    const signedOut = page.getByRole("heading", { name: /Sign in required|Session check failed/ });
+    // Theme renders only after /auth/me settles. Wait for that, then skip a signed-out page.
+    await expect(theme.or(signedOut)).toBeVisible({ timeout: 15_000 });
     test.skip(
-      !(await theme.isVisible().catch(() => false)),
+      await signedOut.isVisible(),
       "Settings focus needs a signed-in session. Set GEO_E2E_FOCUS_FIXTURE=1 to render the shell without one.",
     );
 
