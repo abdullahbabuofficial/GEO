@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/abdullahbabuofficial/GEO/internal/privacy"
 	"github.com/gorilla/websocket"
@@ -26,6 +30,7 @@ type TelemetryMessage struct {
 	ObservedAt string   `json:"observed_at,omitempty"`
 	RecordedAt string   `json:"recorded_at,omitempty"`
 	Mocked     *bool    `json:"mocked,omitempty"`
+	Simulated  *bool    `json:"simulated,omitempty"`
 }
 
 // AckMessage is sent back on the telemetry socket.
@@ -45,6 +50,8 @@ type LiveSnapshot struct {
 	ObservedAt string   `json:"observed_at,omitempty"`
 	UpdatedAt  string   `json:"updated_at"`
 	Mocked     *bool    `json:"mocked,omitempty"`
+	Simulated  bool     `json:"simulated,omitempty"`
+	DataLabel  string   `json:"data_label,omitempty"`
 }
 
 // Gateway owns live + durable paths.
@@ -96,15 +103,72 @@ func normalizeTelemetry(msg TelemetryMessage) TelemetryMessage {
 	return msg
 }
 
+const maxTelemetryBytes = 64 * 1024
+
+// parseTelemetry unmarshals and normalizes one device payload.
+// Oversized bodies and invalid UTF-8 are rejected before they reach the store.
+func parseTelemetry(data []byte) (TelemetryMessage, error) {
+	if len(data) > maxTelemetryBytes {
+		return TelemetryMessage{}, errors.New("payload_too_large")
+	}
+	if !utf8.Valid(data) {
+		return TelemetryMessage{}, errors.New("invalid_utf8")
+	}
+	var msg TelemetryMessage
+	if err := json.Unmarshal(data, &msg); err != nil {
+		return TelemetryMessage{}, err
+	}
+	return normalizeTelemetry(msg), nil
+}
+
+func coordinatesOK(lat, lon float64) bool {
+	if math.IsNaN(lat) || math.IsNaN(lon) || math.IsInf(lat, 0) || math.IsInf(lon, 0) {
+		return false
+	}
+	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		return false
+	}
+	return true
+}
+
+func validTimestamp(raw string) bool {
+	if _, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return true
+	}
+	_, err := time.Parse(time.RFC3339, raw)
+	return err == nil
+}
+
+func deviceIDOK(id string) bool {
+	if id == "" || len(id) > 128 || strings.ContainsRune(id, 0) {
+		return false
+	}
+	return utf8.ValidString(id)
+}
+
 func (g *Gateway) handleLocation(ctx context.Context, msg TelemetryMessage) AckMessage {
-	if msg.DeviceID == "" {
-		return AckMessage{OK: false, Error: "missing_device_id"}
+	if !deviceIDOK(msg.DeviceID) {
+		if msg.DeviceID == "" {
+			return AckMessage{OK: false, Error: "missing_device_id"}
+		}
+		return AckMessage{OK: false, Error: "invalid_device_id"}
 	}
 	if msg.Lat == 0 && msg.Lon == 0 && msg.Latitude == 0 && msg.Longitude == 0 {
 		return AckMessage{OK: false, Error: "missing_coordinates"}
 	}
+	if !coordinatesOK(msg.Lat, msg.Lon) {
+		return AckMessage{OK: false, Error: "invalid_coordinates"}
+	}
+	if msg.ObservedAt != "" && !validTimestamp(msg.ObservedAt) {
+		return AckMessage{OK: false, Error: "bad_timestamp"}
+	}
 	ttl := privacy.ClampLiveTTL(g.LiveTTL)
 	now := time.Now().UTC()
+	simulated := (msg.Mocked != nil && *msg.Mocked) || (msg.Simulated != nil && *msg.Simulated)
+	label := ""
+	if simulated {
+		label = "simulated"
+	}
 	snap := LiveSnapshot{
 		DeviceID:   msg.DeviceID,
 		Lat:        msg.Lat,
@@ -113,6 +177,8 @@ func (g *Gateway) handleLocation(ctx context.Context, msg TelemetryMessage) AckM
 		ObservedAt: msg.ObservedAt,
 		UpdatedAt:  now.Format(time.RFC3339Nano),
 		Mocked:     msg.Mocked,
+		Simulated:  simulated,
+		DataLabel:  label,
 	}
 	payload, err := json.Marshal(snap)
 	if err != nil {
@@ -156,8 +222,11 @@ func (g *Gateway) handleLocation(ctx context.Context, msg TelemetryMessage) AckM
 }
 
 func (g *Gateway) handleClear(ctx context.Context, deviceID, reason string) AckMessage {
-	if deviceID == "" {
-		return AckMessage{OK: false, Error: "missing_device_id"}
+	if !deviceIDOK(deviceID) {
+		if deviceID == "" {
+			return AckMessage{OK: false, Error: "missing_device_id"}
+		}
+		return AckMessage{OK: false, Error: "invalid_device_id"}
 	}
 	if err := g.Live.Delete(ctx, deviceID); err != nil {
 		return AckMessage{OK: false, Error: "clear_failed"}

@@ -44,8 +44,20 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, cookies
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	hasSession := false
 	for _, c := range cookies {
 		req.AddCookie(c)
+		if c != nil && c.Name == "geo_session" && c.Value != "" {
+			hasSession = true
+		}
+	}
+	// Cookie-authenticated mutations require a matching double-submit token.
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		if hasSession {
+			req.AddCookie(&http.Cookie{Name: "geo_csrf", Value: "test-csrf-token"})
+			req.Header.Set("X-CSRF-Token", "test-csrf-token")
+		}
 	}
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)

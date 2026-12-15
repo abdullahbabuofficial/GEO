@@ -3,36 +3,72 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// OpenStore selects Postgres when DATABASE_URL is set and reachable, else memory.
+// OpenStore selects Postgres when APP_DATABASE_URL or DATABASE_URL is set.
+// A configured database that is down, missing the schema, or connected as a
+// SUPERUSER / BYPASSRLS role is a hard error. Memory is only used when no
+// DSN is configured (unit tests and local runs without Postgres).
+//
+// Auth domain methods on PostgresStore still keep ceremonies and sessions in
+// process memory; that is an incomplete scaffold, not a license to connect
+// as a role that bypasses RLS. SQL issued on the returned pool (geofences,
+// readiness) runs as the connected role.
 func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := os.Getenv("APP_DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("DATABASE_URL")
+	}
 	if dsn == "" {
 		return NewMemoryStore(), nil, nil
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return NewMemoryStore(), nil, nil
+		return nil, nil, fmt.Errorf("database: %w", err)
+	}
+	// Bound slow or locked queries so a stuck Postgres fails the request
+	// instead of holding the handler open.
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5000"
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "2000"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("database: %w", err)
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
-		return NewMemoryStore(), nil, nil
+		return nil, nil, fmt.Errorf("database ping: %w", err)
 	}
-	// Schema may not exist yet during scaffold; fall back to memory if probe fails.
+	var super, bypass bool
+	var role string
+	err = pool.QueryRow(ctx, `
+		SELECT current_user, rolsuper, rolbypassrls
+		FROM pg_roles WHERE rolname = current_user
+	`).Scan(&role, &super, &bypass)
+	if err != nil {
+		pool.Close()
+		return nil, nil, fmt.Errorf("database role probe: %w", err)
+	}
+	if super || bypass {
+		pool.Close()
+		return nil, nil, fmt.Errorf("database role %q is SUPERUSER or BYPASSRLS; services must use geo_app (NOSUPERUSER NOBYPASSRLS)", role)
+	}
 	var ok bool
 	err = pool.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.tables WHERE table_name = 'owners'
 	)`).Scan(&ok)
 	if err != nil || !ok {
 		pool.Close()
-		return NewMemoryStore(), nil, nil
+		return nil, nil, fmt.Errorf("database schema not ready (owners table missing); run migrations before starting services")
 	}
 	return &PostgresStore{pool: pool}, pool, nil
 }

@@ -68,6 +68,10 @@ func writeError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{
 			"error": map[string]any{"code": "unauthorized", "message": "invalid_recovery_code"},
 		})
+	case errors.Is(err, auth.ErrRateLimited):
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": map[string]any{"code": "rate_limited", "message": "rate_limited"},
+		})
 	case errors.Is(err, auth.ErrSetupIncomplete):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": map[string]any{"code": "conflict", "message": "setup_required"},

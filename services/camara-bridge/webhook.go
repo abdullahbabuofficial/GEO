@@ -60,6 +60,13 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Reject stale or future-skewed signed events before dedup so a replay
+	// outside the window cannot be accepted once the idempotency record expires.
+	if !freshEventTime(ce.Time, time.Now().UTC(), webhookMaxSkew) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "stale_event"})
+		return
+	}
+
 	dup, err := s.deduper.Exists(r.Context(), eventID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "dedup failed"})
@@ -139,6 +146,26 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 		"eventId": eventID,
 		"mode":    ev.Mode,
 	})
+}
+
+const webhookMaxSkew = 5 * time.Minute
+
+// freshEventTime requires a parseable RFC3339 timestamp within skew of now.
+func freshEventTime(raw string, now time.Time, skew time.Duration) bool {
+	if strings.TrimSpace(raw) == "" || skew <= 0 {
+		return false
+	}
+	var t time.Time
+	var err error
+	if t, err = time.Parse(time.RFC3339Nano, raw); err != nil {
+		if t, err = time.Parse(time.RFC3339, raw); err != nil {
+			return false
+		}
+	}
+	if t.Before(now.Add(-skew)) || t.After(now.Add(skew)) {
+		return false
+	}
+	return true
 }
 
 func truncateID(id string, n int) string {

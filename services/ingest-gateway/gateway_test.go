@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -205,6 +206,67 @@ func TestHealthz(t *testing.T) {
 	}
 	if cc := resp.Header.Get("Cache-Control"); cc == "" {
 		t.Fatal("expected cache-control")
+	}
+}
+
+func TestRecordingRequiresDeviceSignature(t *testing.T) {
+	g := testGateway(t)
+	srv := httptest.NewServer(NewRouter(g))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Post(srv.URL+"/v1/devices/dev-1/recording/start", "application/json", strings.NewReader(`{"trip_id":"trip-1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unsigned start status %d", resp.StatusCode)
+	}
+
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	// DeviceAuth.now is time.Now by default, so a current timestamp is inside skew.
+	sig := SignDevicePayload("secret-1", "dev-1", "sess", ts, "")
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/devices/dev-1/recording/start", strings.NewReader(`{"trip_id":"trip-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Device-Session", "sess")
+	req.Header.Set("X-Device-Timestamp", ts)
+	req.Header.Set("X-Device-Signature", sig)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("signed start status %d", resp.StatusCode)
+	}
+	if _, ok := g.Recording.ActiveTrip("dev-1"); !ok {
+		t.Fatal("expected recording")
+	}
+}
+
+func TestSimulatedLabelAndNoTripWithoutRecording(t *testing.T) {
+	g := testGateway(t)
+	ctx := context.Background()
+	mocked := true
+	ack := g.HandleTelemetry(ctx, TelemetryMessage{
+		Type: "location", DeviceID: "dev-1", Lat: 10, Lon: 20, Mocked: &mocked,
+	})
+	if !ack.OK || ack.Mode != "volatile" {
+		t.Fatalf("ack=%+v", ack)
+	}
+	if pts := g.Trips.Points("any"); len(pts) != 0 {
+		t.Fatalf("stored %d points without a recording", len(pts))
+	}
+	raw, ok, err := g.Live.Get(ctx, "dev-1")
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	var snap LiveSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Simulated || snap.DataLabel != "simulated" {
+		t.Fatalf("snap=%+v", snap)
 	}
 }
 

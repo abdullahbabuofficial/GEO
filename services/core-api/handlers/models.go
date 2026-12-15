@@ -83,4 +83,8 @@ type LiveLocationPoint struct {
 	Stale      bool      `json:"stale"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Mocked     *bool     `json:"mocked,omitempty"`
+	// Simulated is true when the point is sample, mocked, or explicitly labeled simulated.
+	Simulated bool `json:"simulated,omitempty"`
+	// DataLabel is "simulated" for sample data so clients can render a badge.
+	DataLabel string `json:"data_label,omitempty"`
 }

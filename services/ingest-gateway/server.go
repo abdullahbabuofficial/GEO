@@ -93,6 +93,7 @@ func (g *Gateway) handleTelemetryWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	conn.SetReadLimit(maxTelemetryBytes)
 
 	_ = conn.SetReadDeadline(time.Now().Add(120 * time.Second))
 	conn.SetPongHandler(func(string) error {
@@ -107,9 +108,13 @@ func (g *Gateway) handleTelemetryWS(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(120 * time.Second))
 
-		var msg TelemetryMessage
-		if err := json.Unmarshal(data, &msg); err != nil {
-			_ = conn.WriteJSON(AckMessage{OK: false, Error: "bad_json"})
+		msg, err := parseTelemetry(data)
+		if err != nil {
+			code := "bad_json"
+			if err.Error() == "payload_too_large" || err.Error() == "invalid_utf8" {
+				code = err.Error()
+			}
+			_ = conn.WriteJSON(AckMessage{OK: false, Error: code})
 			continue
 		}
 		if msg.DeviceID == "" {
@@ -171,10 +176,14 @@ func (g *Gateway) handleLiveWS(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) handleStartRecording(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceID")
+	if !g.deviceRequestAuthorized(r, deviceID) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	var body struct {
 		TripID string `json:"trip_id"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	_ = json.NewDecoder(io.LimitReader(r.Body, maxTelemetryBytes)).Decode(&body)
 	if body.TripID == "" {
 		http.Error(w, "trip_id required", http.StatusBadRequest)
 		return
@@ -186,7 +195,27 @@ func (g *Gateway) handleStartRecording(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) handleStopRecording(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceID")
+	if !g.deviceRequestAuthorized(r, deviceID) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	g.Recording.Stop(deviceID)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+// deviceRequestAuthorized requires the same HMAC headers as the telemetry socket.
+// Unsigned callers cannot start a durable trip recording.
+func (g *Gateway) deviceRequestAuthorized(r *http.Request, deviceID string) bool {
+	if g.DeviceAuth == nil {
+		return false
+	}
+	_, err := g.DeviceAuth.ValidateTelemetryAuth(
+		deviceID,
+		r.Header.Get("X-Device-Session"),
+		r.Header.Get("X-Device-Timestamp"),
+		r.Header.Get("X-Device-Signature"),
+		"",
+	)
+	return err == nil
 }

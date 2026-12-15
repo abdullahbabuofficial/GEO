@@ -102,7 +102,11 @@ func (s *Service) RevokeSession(ctx context.Context, ownerID, sessionID string) 
 }
 
 // ConsumeRecovery validates a recovery code and issues a short session for re-bind.
+// Attempts are rate-limited before the code is checked.
 func (s *Service) ConsumeRecovery(ctx context.Context, code string) (*FinishLoginResult, error) {
+	if !s.allowRecoveryAttempt(time.Now().UTC()) {
+		return nil, ErrRateLimited
+	}
 	st, err := s.Store.GetSetupState(ctx)
 	if err != nil {
 		return nil, err

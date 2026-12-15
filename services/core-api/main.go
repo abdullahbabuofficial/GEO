@@ -65,12 +65,19 @@ func main() {
 		Resources: handlers.NewResourceStore(),
 		LiveTTL:   time.Duration(ttlSec) * time.Second,
 		Ready: func() error {
-			if pool == nil {
-				return nil
-			}
 			c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			return pool.Ping(c)
+			if pool != nil {
+				if err := pool.Ping(c); err != nil {
+					return err
+				}
+			}
+			if rdb != nil {
+				if err := rdb.Ping(c).Err(); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 

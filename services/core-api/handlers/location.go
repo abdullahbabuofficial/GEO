@@ -25,6 +25,8 @@ type redisLiveSnapshot struct {
 	ObservedAt string   `json:"observed_at,omitempty"`
 	UpdatedAt  string   `json:"updated_at"`
 	Mocked     *bool    `json:"mocked,omitempty"`
+	Simulated  bool     `json:"simulated,omitempty"`
+	DataLabel  string   `json:"data_label,omitempty"`
 }
 
 func (a *API) liveTTL() time.Duration {
@@ -145,6 +147,11 @@ func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time)
 	if id == "" {
 		id = deviceID
 	}
+	simulated := snap.Simulated || snap.DataLabel == "simulated" || (snap.Mocked != nil && *snap.Mocked)
+	label := snap.DataLabel
+	if simulated && label == "" {
+		label = "simulated"
+	}
 	return LiveLocationPoint{
 		DeviceID:   id,
 		RecordedAt: recorded.UTC(),
@@ -155,6 +162,8 @@ func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time)
 		Stale:      stale,
 		ExpiresAt:  expires.UTC(),
 		Mocked:     snap.Mocked,
+		Simulated:  simulated,
+		DataLabel:  label,
 	}, true
 }
 

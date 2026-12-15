@@ -1638,6 +1638,15 @@ components:
         expires_at:
           type: string
           format: date-time
+        mocked:
+          type: boolean
+        simulated:
+          type: boolean
+          description: True when the point is sample, mocked, or otherwise not a live device fix.
+        data_label:
+          type: string
+          description: Set to "simulated" for sample or mocked points so clients can badge them.
+          enum: [simulated]
 
     LiveLocationResponse:
       type: object

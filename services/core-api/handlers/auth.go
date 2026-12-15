@@ -208,6 +208,12 @@ type loginOptionsReq struct {
 func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 	var req loginOptionsReq
 	_ = decodeJSON(r, &req)
+	// Step-up ceremonies are bound to the caller's session. An anonymous
+	// caller must not be able to mint a ceremony that elevates someone else.
+	if req.StepUp && middleware.SessionFrom(r.Context()) == nil {
+		writeError(w, auth.ErrUnauthorized)
+		return
+	}
 	opts, err := a.Auth.BeginLogin(r.Context(), req.StepUp)
 	if err != nil {
 		writeError(w, err)
@@ -223,8 +229,17 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
 		return
 	}
-	if sess := middleware.SessionFrom(r.Context()); sess != nil && req.SessionID == "" {
+	sess := middleware.SessionFrom(r.Context())
+	if sess != nil && req.SessionID == "" {
 		req.SessionID = sess.ID
+	}
+	// Step-up and any caller-supplied session id must match the cookie session.
+	// A ceremony id alone must not elevate a session the caller does not hold.
+	if req.SessionID != "" {
+		if sess == nil || req.SessionID != sess.ID {
+			writeError(w, auth.ErrUnauthorized)
+			return
+		}
 	}
 	res, err := a.Auth.FinishLogin(r.Context(), req)
 	if err != nil {
