@@ -32,7 +32,7 @@ export function EmptyState({
         <p className="mt-1 max-w-md text-sm text-text-muted">{description}</p>
       </div>
       {actionLabel && onAction ? (
-        <Button variant="secondary" size="sm" onClick={onAction}>
+        <Button variant="secondary" size="md" onClick={onAction}>
           {actionLabel}
         </Button>
       ) : null}

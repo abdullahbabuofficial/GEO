@@ -40,9 +40,9 @@ export function BackupsPage() {
 
   const emptyDescription =
     dirConfigured === false
-      ? `GEO_BACKUP_DIR is not configured on the core-api host. Mount an encrypted backup archive directory and set GEO_BACKUP_DIR to inspect archive files.${retentionSuffix}`
+      ? `GEO_BACKUP_DIR is not configured on the server host. Mount an encrypted backup archive directory and set GEO_BACKUP_DIR to inspect archive files.${retentionSuffix}`
       : dirReadable === false
-        ? `GEO_BACKUP_DIR is configured, but core-api could not read the directory. Verify mount path and permissions.${retentionSuffix}`
+        ? `GEO_BACKUP_DIR is configured, but the server could not read the directory. Verify mount path and permissions.${retentionSuffix}`
         : dirConfigured === true
           ? `GEO_BACKUP_DIR is configured, but no backup archive files are currently present.${retentionSuffix}`
           : `No backup archive files were reported. Verify that GEO_BACKUP_DIR is configured and that scheduled backup runs have completed.${retentionSuffix}`;
@@ -73,16 +73,18 @@ export function BackupsPage() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span>
             <span className="text-text-muted">Archives: </span>
-            <span className="geo-mono font-medium text-text">{backups.length}</span>
+            <span className="geo-mono tabular-nums font-medium text-text">{backups.length}</span>
           </span>
           <span>
             <span className="text-text-muted">Total size: </span>
-            <span className="geo-mono font-medium text-text">{formatBytes(totalBytes)}</span>
+            <span className="geo-mono tabular-nums font-medium text-text">
+              {formatBytes(totalBytes)}
+            </span>
           </span>
           {typeof retentionDays === 'number' ? (
             <span>
               <span className="text-text-muted">Retention: </span>
-              <span className="geo-mono font-medium text-text">
+              <span className="geo-mono tabular-nums font-medium text-text">
                 {retentionDays} day{retentionDays === 1 ? '' : 's'}
               </span>
             </span>
@@ -95,24 +97,75 @@ export function BackupsPage() {
         ) : null}
       </div>
 
-      <div className="overflow-x-auto rounded-geo border border-border bg-surface">
-        <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+      <ul aria-label="Encrypted backup archives" className="space-y-3 lg:hidden">
+        {backups.map((entry) => (
+          <li
+            key={entry.name}
+            className="rounded-geo border border-border bg-surface p-4 text-sm"
+          >
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                Archive name
+              </div>
+              <p className="geo-mono mt-1 break-all text-xs font-medium text-text">{entry.name}</p>
+            </div>
+
+            <dl className="mt-3 grid gap-2.5 border-t border-border pt-3 text-xs sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                  Size
+                </dt>
+                <dd className="geo-mono mt-0.5 tabular-nums text-text">
+                  {formatBytes(entry.size_bytes)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                  Modified
+                </dt>
+                <dd
+                  className="mt-0.5 tabular-nums text-text-muted"
+                  title={entry.modified_at}
+                >
+                  {formatTimestamp(entry.modified_at)}
+                </dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Encrypted backup archives table"
+        className="hidden overflow-x-auto rounded-geo border border-border bg-surface lg:block"
+      >
+        <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-border bg-surface-elevated/60 text-xs uppercase tracking-wide text-text-muted">
-              <th className="px-4 py-2.5 font-medium">Archive name</th>
-              <th className="px-4 py-2.5 font-medium">Size</th>
-              <th className="px-4 py-2.5 font-medium">Modified</th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Archive name
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Size
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Modified
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {backups.map((entry) => (
               <tr key={entry.name} className="hover:bg-surface-elevated/40">
-                <td className="geo-mono px-4 py-3 text-xs font-medium text-text">{entry.name}</td>
-                <td className="geo-mono px-4 py-3 text-xs text-text-muted">
+                <td className="geo-mono break-all px-4 py-3 align-top text-xs font-medium text-text">
+                  {entry.name}
+                </td>
+                <td className="geo-mono whitespace-nowrap tabular-nums px-4 py-3 align-top text-xs text-text-muted">
                   {formatBytes(entry.size_bytes)}
                 </td>
                 <td
-                  className="px-4 py-3 text-xs text-text-muted"
+                  className="whitespace-nowrap tabular-nums px-4 py-3 align-top text-xs text-text-muted"
                   title={entry.modified_at}
                 >
                   {formatTimestamp(entry.modified_at)}

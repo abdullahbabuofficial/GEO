@@ -118,3 +118,47 @@ export function truncateId(value?: string | null, maxLen = 12): string {
   if (value.length <= maxLen) return value;
   return `${value.slice(0, maxLen)}…`;
 }
+
+/**
+ * Formats an ISO timestamp as a concise relative time string (e.g. "just now", "4m ago", "2h ago").
+ * Returns null if the timestamp is missing or unparseable.
+ */
+export function formatRelativeMinutes(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+
+  const diffMs = Date.now() - parsed.getTime();
+  if (Math.abs(diffMs) < 60_000) return 'just now';
+
+  const mins = Math.round(Math.abs(diffMs) / 60_000);
+  if (mins < 60) return diffMs >= 0 ? `${mins}m ago` : `in ${mins}m`;
+
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return diffMs >= 0 ? `${hours}h ago` : `in ${hours}h`;
+
+  const days = Math.round(hours / 24);
+  return diffMs >= 0 ? `${days}d ago` : `in ${days}d`;
+}
+
+/**
+ * Formats the elapsed duration between two ISO timestamps (e.g. "5m", "1h", "1h 30m").
+ * Returns null if either bound is missing, invalid, or inverted.
+ */
+export function formatWindowDuration(
+  startIso?: string | null,
+  endIso?: string | null,
+): string | null {
+  if (!startIso || !endIso) return null;
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
+
+  const seconds = Math.round((end - start) / 1000);
+  if (seconds === 0) return '0s';
+  if (seconds % 86_400 === 0) return `${seconds / 86_400}d`;
+  if (seconds % 3_600 === 0 && seconds < 86_400) return `${seconds / 3_600}h`;
+  if (seconds % 60 === 0 && seconds < 3_600) return `${seconds / 60}m`;
+  return formatDuration(seconds);
+}
+

@@ -4,17 +4,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: 'var(--bg)',
-        surface: 'var(--surface)',
-        'surface-elevated': 'var(--surface-elevated)',
-        accent: 'var(--accent)',
-        'on-accent': 'var(--on-accent)',
-        'accent-2': 'var(--accent-2)',
-        success: 'var(--success)',
-        warning: 'var(--warning)',
-        critical: 'var(--critical)',
-        text: 'var(--text)',
-        'text-muted': 'var(--text-muted)',
+        bg: 'rgb(var(--bg-rgb) / <alpha-value>)',
+        surface: 'rgb(var(--surface-rgb) / <alpha-value>)',
+        'surface-elevated': 'rgb(var(--surface-elevated-rgb) / <alpha-value>)',
+        accent: 'rgb(var(--accent-rgb) / <alpha-value>)',
+        'on-accent': 'rgb(var(--on-accent-rgb) / <alpha-value>)',
+        'accent-2': 'rgb(var(--accent-2-rgb) / <alpha-value>)',
+        success: 'rgb(var(--success-rgb) / <alpha-value>)',
+        warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
+        critical: 'rgb(var(--critical-rgb) / <alpha-value>)',
+        text: 'rgb(var(--text-rgb) / <alpha-value>)',
+        'text-muted': 'rgb(var(--text-muted-rgb) / <alpha-value>)',
         border: 'var(--border)',
       },
       fontFamily: {

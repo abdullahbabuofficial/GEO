@@ -12,11 +12,11 @@ export function EvidenceModeBadge({
   return (
     <span
       className={cn(
-        'geo-mono inline-flex items-center rounded-md border font-medium',
+        'geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md border font-medium leading-tight',
         compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs',
         simulated
           ? 'border-warning/40 bg-warning/15 text-warning'
-          : 'border-accent/40 bg-accent/15 text-accent',
+          : 'border-accent/40 bg-accent/10 text-accent',
         className,
       )}
     >

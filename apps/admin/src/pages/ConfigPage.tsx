@@ -24,6 +24,7 @@ export function ConfigPage() {
   const secretEntries = Object.entries(data?.secrets_configured ?? {}).sort(([a], [b]) =>
     a.localeCompare(b),
   );
+  const configuredSecretCount = secretEntries.filter(([, isConfigured]) => Boolean(isConfigured)).length;
   const encryptionActive = data?.field_encryption_active === true;
   const encryptionConfigured = data?.field_encryption_configured === true;
 
@@ -53,71 +54,83 @@ export function ConfigPage() {
         <div className="space-y-4">
           <section
             aria-labelledby="config-policy-heading"
-            className="rounded-geo border border-border bg-surface p-4"
+            className="rounded-geo border border-border bg-surface p-4 sm:p-5"
           >
-            <h2 id="config-policy-heading" className="text-sm font-semibold text-text">
-              Retention &amp; telemetry policy
-            </h2>
-            <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="rounded-geo border border-border bg-bg/50 p-3">
-                <dt className="text-xs text-text-muted">Live location TTL</dt>
-                <dd className="geo-mono mt-1 text-lg font-semibold text-accent-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="config-policy-heading" className="text-sm font-semibold text-text">
+                Retention &amp; telemetry policy
+              </h2>
+              <span className="geo-mono text-[11px] uppercase tracking-wider text-text-muted">
+                Read-only runtime
+              </span>
+            </div>
+
+            <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="min-w-0 rounded-geo border border-border bg-bg/50 p-3.5">
+                <dt className="text-xs font-medium text-text-muted">Live location TTL</dt>
+                <dd className="geo-mono mt-1.5 text-lg font-semibold tabular-nums text-accent-2">
                   {data.live_location_ttl_seconds}s
                 </dd>
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <dd className="mt-1 text-xs text-text-muted">
                   Redis-only volatile presence (max 90s; never persisted to Postgres)
-                </p>
+                </dd>
               </div>
 
-              <div className="rounded-geo border border-border bg-bg/50 p-3">
-                <dt className="text-xs text-text-muted">Trip retention</dt>
-                <dd className="geo-mono mt-1 text-lg font-semibold text-text">
+              <div className="min-w-0 rounded-geo border border-border bg-bg/50 p-3.5">
+                <dt className="text-xs font-medium text-text-muted">Trip retention</dt>
+                <dd className="geo-mono mt-1.5 text-lg font-semibold tabular-nums text-text">
                   {data.trip_retention_days} day{data.trip_retention_days === 1 ? '' : 's'}
                 </dd>
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <dd className="mt-1 text-xs text-text-muted">
                   Opt-in recorded trips automatic purge window
-                </p>
+                </dd>
               </div>
 
-              <div className="rounded-geo border border-border bg-bg/50 p-3">
-                <dt className="text-xs text-text-muted">Audit log retention</dt>
-                <dd className="geo-mono mt-1 text-lg font-semibold text-text">
+              <div className="min-w-0 rounded-geo border border-border bg-bg/50 p-3.5">
+                <dt className="text-xs font-medium text-text-muted">Audit log retention</dt>
+                <dd className="geo-mono mt-1.5 text-lg font-semibold tabular-nums text-text">
                   {data.audit_retention_days} day{data.audit_retention_days === 1 ? '' : 's'}
                 </dd>
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <dd className="mt-1 text-xs text-text-muted">
                   Hash-chained security audit trail
-                </p>
+                </dd>
               </div>
 
-              <div className="rounded-geo border border-border bg-bg/50 p-3">
-                <dt className="text-xs text-text-muted">Backup retention</dt>
-                <dd className="geo-mono mt-1 text-lg font-semibold text-text">
+              <div className="min-w-0 rounded-geo border border-border bg-bg/50 p-3.5">
+                <dt className="text-xs font-medium text-text-muted">Backup retention</dt>
+                <dd className="geo-mono mt-1.5 text-lg font-semibold tabular-nums text-text">
                   {data.backup_retention_days} day{data.backup_retention_days === 1 ? '' : 's'}
                 </dd>
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <dd className="mt-1 text-xs text-text-muted">
                   Encrypted archive retention window
-                </p>
+                </dd>
               </div>
 
-              <div className="rounded-geo border border-border bg-bg/50 p-3 sm:col-span-2">
-                <dt className="text-xs text-text-muted">CAMARA mode</dt>
-                <dd className="mt-1 flex flex-wrap items-center gap-2">
+              <div className="min-w-0 rounded-geo border border-border bg-bg/50 p-3.5 sm:col-span-2">
+                <dt className="text-xs font-medium text-text-muted">CAMARA mode</dt>
+                <dd className="mt-1.5 flex flex-wrap items-center gap-2">
                   <span className="geo-mono text-lg font-semibold text-accent">
                     {data.camara_mode}
                   </span>
                   <EvidenceModeBadge simulated={data.camara_mode !== 'provider'} />
                 </dd>
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <dd className="mt-1 text-xs text-text-muted">
                   Simulated carrier evidence is always visibly distinguished from live Provider
                   evidence.
-                </p>
+                </dd>
               </div>
             </dl>
+
+            <p className="mt-3 rounded-geo border border-border bg-bg/50 px-3.5 py-2.5 text-xs text-text-muted">
+              Privacy invariant: live-only coordinates remain volatile in Redis (TTL ≤ 90s) and are
+              never written to durable tables. Scheduled retention purges run with least-privilege
+              credentials to remove expired trips, audit logs, and backup archives.
+            </p>
           </section>
 
           <section
             aria-labelledby="config-encryption-heading"
-            className="rounded-geo border border-border bg-surface p-4"
+            className="rounded-geo border border-border bg-surface p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="config-encryption-heading" className="text-sm font-semibold text-text">
@@ -126,8 +139,8 @@ export function ConfigPage() {
               <span
                 className={
                   encryptionActive
-                    ? 'geo-mono inline-flex items-center rounded-md bg-success/15 px-2 py-0.5 text-xs font-medium text-success'
-                    : 'geo-mono inline-flex items-center rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning'
+                    ? 'geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-success/15 px-2 py-0.5 text-xs font-medium text-success'
+                    : 'geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning'
                 }
               >
                 {encryptionActive
@@ -137,7 +150,7 @@ export function ConfigPage() {
                     : 'Not active'}
               </span>
             </div>
-            <p className="mt-2 text-xs text-text-muted">
+            <p className="mt-2 break-words text-xs text-text-muted">
               {encryptionActive
                 ? 'Application-level field encryption is configured and actively encrypting protected columns.'
                 : encryptionConfigured
@@ -148,11 +161,18 @@ export function ConfigPage() {
 
           <section
             aria-labelledby="config-secrets-heading"
-            className="rounded-geo border border-border bg-surface p-4"
+            className="rounded-geo border border-border bg-surface p-4 sm:p-5"
           >
-            <h2 id="config-secrets-heading" className="text-sm font-semibold text-text">
-              Secrets configured (read-only)
-            </h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="config-secrets-heading" className="text-sm font-semibold text-text">
+                Secrets configured (read-only)
+              </h2>
+              {secretEntries.length > 0 ? (
+                <span className="geo-mono text-xs tabular-nums text-text-muted">
+                  {configuredSecretCount}/{secretEntries.length} configured
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-xs text-text-muted">
               Boolean presence indicators only — secret values are never returned by the API or
               displayed here.
@@ -169,12 +189,14 @@ export function ConfigPage() {
                       key={name}
                       className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
                     >
-                      <span className="geo-mono font-medium text-text">{name}</span>
+                      <span className="geo-mono min-w-0 break-all font-medium text-text sm:break-normal">
+                        {name}
+                      </span>
                       <span
                         className={
                           configured
-                            ? 'geo-mono inline-flex items-center rounded-md bg-success/15 px-2 py-0.5 font-medium text-success'
-                            : 'geo-mono inline-flex items-center rounded-md bg-warning/15 px-2 py-0.5 font-medium text-warning'
+                            ? 'geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-success/15 px-2 py-0.5 font-medium text-success'
+                            : 'geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-warning/15 px-2 py-0.5 font-medium text-warning'
                         }
                       >
                         {configured ? 'Configured' : 'Not set'}
