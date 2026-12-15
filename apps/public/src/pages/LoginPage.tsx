@@ -7,6 +7,17 @@ import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+const RATE_LIMITED = 'Too many attempts. Wait a moment and try again.';
+
+function failureMessage(err: unknown): string {
+  if (isApiClientError(err) && (err.status === 429 || err.code === 'rate_limited')) {
+    return RATE_LIMITED;
+  }
+  if (isApiClientError(err)) {
+    return `${err.message}${err.code ? ` (${err.code})` : ''}`;
+  }
+  return err instanceof Error ? err.message : PASSKEY_INCOMPLETE;
+}
 
 function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -94,13 +105,7 @@ export function LoginPage() {
     },
     onError: (err) => {
       setStatus(null);
-      setError(
-        isApiClientError(err)
-          ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-          : err instanceof Error
-            ? err.message
-            : PASSKEY_INCOMPLETE,
-      );
+      setError(failureMessage(err));
     },
   });
 

@@ -17,6 +17,15 @@ import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+const RATE_LIMITED = 'Too many attempts. Wait a moment and try again.';
+
+function failureMessage(err: unknown): string {
+  if (isApiClientError(err) && (err.status === 429 || err.code === 'rate_limited')) {
+    return RATE_LIMITED;
+  }
+  if (isApiClientError(err)) return err.message;
+  return err instanceof Error ? err.message : PASSKEY_INCOMPLETE;
+}
 
 const schema = z.object({
   bootstrapToken: z.string().min(8, 'Bootstrap token required'),
@@ -128,13 +137,7 @@ export function SetupPage() {
         setSubmitError(null);
         return;
       }
-      setSubmitError(
-        isApiClientError(err)
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : PASSKEY_INCOMPLETE,
-      );
+      setSubmitError(failureMessage(err));
     },
   });
 

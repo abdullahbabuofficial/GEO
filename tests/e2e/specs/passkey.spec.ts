@@ -7,6 +7,13 @@ const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
 const CORE_BASE = process.env.GEO_CORE_URL ?? "http://127.0.0.1:8080";
 
 const PASSKEY_INCOMPLETE = "The passkey was not completed. Try again or use recovery.";
+const RATE_LIMITED = "Too many attempts. Wait a moment and try again.";
+
+function rateLimitedBody() {
+  return JSON.stringify({
+    error: { code: "rate_limited", message: "too many ceremonies" },
+  });
+}
 
 const loginOptions = {
   ceremonyId: "00000000-0000-4000-8000-0000000000aa",
@@ -161,6 +168,101 @@ test.describe("admin step-up", () => {
     await expect(page).toHaveURL(/\/admin\/step-up$/);
     expect(page.url()).not.toContain("/admin/health");
     expect(page.url()).not.toContain("/app");
+  });
+
+  test("a rate-limited ceremony stays on step-up with a retry message", async ({ page }) => {
+    test.skip(!(await reachable(ADMIN_BASE)), "admin app is not running");
+    await page.route("**/api/v1/auth/me", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          owner_id: "11111111-1111-4111-8111-111111111111",
+          display_name: "Owner",
+          setup_completed: true,
+          step_up_active: false,
+          theme_preference: "dark",
+          session_id: "22222222-2222-4222-8222-222222222222",
+          authenticated: true,
+        }),
+      }),
+    );
+    await page.route("**/api/v1/auth/login/options", (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: "application/json",
+        body: rateLimitedBody(),
+      }),
+    );
+
+    await page.goto(`${ADMIN_BASE}/admin/step-up`);
+    await page.getByRole("button", { name: "Verify with passkey" }).click();
+    await expect(page.getByRole("alert")).toHaveText(RATE_LIMITED);
+    await expect(page).toHaveURL(/\/admin\/step-up$/);
+  });
+});
+
+test.describe("ceremony rate limit", () => {
+  test.beforeEach(async () => {
+    test.skip(!(await reachable(PUBLIC_BASE)), "public app is not running");
+  });
+
+  test("login stays on /login when creating a ceremony is rate limited", async ({ page }) => {
+    let verifyCalled = false;
+    await page.route("**/api/v1/auth/login/options", (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: "application/json",
+        body: rateLimitedBody(),
+      }),
+    );
+    await page.route("**/api/v1/auth/login/verify", (route) => {
+      verifyCalled = true;
+      return route.fulfill({ status: 401, body: "{}" });
+    });
+
+    await page.goto(`${PUBLIC_BASE}/login`);
+    await page.getByRole("button", { name: "Continue with passkey" }).click();
+    await expect(page.getByRole("alert")).toHaveText(RATE_LIMITED);
+    await expect(page).toHaveURL(/\/login$/);
+    expect(verifyCalled).toBe(false);
+  });
+
+  test("setup stays on /setup when creating a ceremony is rate limited", async ({ page }) => {
+    let setupPosted = false;
+    await page.route("**/api/v1/auth/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/auth/me") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            setup_required: true,
+            setup_completed: false,
+            authenticated: false,
+          }),
+        });
+      }
+      if (path === "/api/v1/auth/setup/options") {
+        return route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: rateLimitedBody(),
+        });
+      }
+      if (path === "/api/v1/auth/setup") {
+        setupPosted = true;
+      }
+      return route.fulfill({ status: 500, body: "{}" });
+    });
+
+    await page.goto(`${PUBLIC_BASE}/setup`);
+    await page.getByLabel("Bootstrap token").fill("bootstrap-token");
+    await page.getByLabel("Display name").fill("Owner");
+    await page.getByRole("button", { name: "Create owner & register passkey" }).click();
+    await expect(page.getByRole("alert")).toHaveText(RATE_LIMITED);
+    await expect(page).toHaveURL(/\/setup$/);
+    expect(setupPosted).toBe(false);
   });
 });
 
