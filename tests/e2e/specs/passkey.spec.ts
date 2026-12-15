@@ -3,10 +3,14 @@ import AxeBuilder from "@axe-core/playwright";
 
 const PUBLIC_BASE = process.env.GEO_PUBLIC_URL ?? "http://127.0.0.1:5173";
 const ADMIN_BASE = process.env.GEO_ADMIN_URL ?? "http://127.0.0.1:5175";
+const LOCAL_PUBLIC = "http://localhost:5173";
+const LOCAL_ADMIN = "http://localhost:5175";
 const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
 const CORE_BASE = process.env.GEO_CORE_URL ?? "http://127.0.0.1:8080";
 
 const PASSKEY_INCOMPLETE = "The passkey was not completed. Try again or use recovery.";
+const PASSKEY_HOST =
+  "Open this page as localhost to use a passkey. An IP address cannot complete the ceremony.";
 const RATE_LIMITED = "Too many attempts. Wait a moment and try again.";
 
 function rateLimitedBody() {
@@ -56,13 +60,21 @@ test.describe("passkey ceremony stays on the page", () => {
       });
     });
 
-    await page.goto(`${PUBLIC_BASE}/login`);
+    test.skip(!(await reachable(LOCAL_PUBLIC)), "public app is not on localhost:5173");
+    await page.goto(`${LOCAL_PUBLIC}/login`);
     await page.getByRole("button", { name: "Continue with passkey" }).click();
     await expect(page.getByRole("alert")).toHaveText(PASSKEY_INCOMPLETE);
     await expect(page).toHaveURL(/\/login$/);
     expect(page.url()).not.toContain("/app");
     expect(page.url()).not.toContain("/admin/health");
     expect(verifyCalled).toBe(false);
+
+    if (new URL(PUBLIC_BASE).hostname !== "localhost") {
+      await page.goto(`${PUBLIC_BASE}/login`);
+      await page.getByRole("button", { name: "Continue with passkey" }).click();
+      await expect(page.getByRole("alert")).toHaveText(PASSKEY_HOST);
+      await expect(page).toHaveURL(/\/login$/);
+    }
 
     if ((await reachable(`${CORE_BASE}/healthz`)) && (await reachable(USER_BASE))) {
       const user = await page.context().newPage();
@@ -122,7 +134,7 @@ test.describe("passkey ceremony stays on the page", () => {
     await page.getByLabel("Bootstrap token").fill("bootstrap-token");
     await page.getByLabel("Display name").fill("Owner");
     await page.getByRole("button", { name: "Create owner & register passkey" }).click();
-    await expect(page.getByRole("alert")).toHaveText(PASSKEY_INCOMPLETE);
+    await expect(page.getByRole("alert")).toHaveText(PASSKEY_HOST);
     await expect(page).toHaveURL(/\/setup$/);
     expect(setupBodies).toEqual([]);
     expect(setupBodies.join("")).not.toContain("scaffold");
@@ -162,7 +174,8 @@ test.describe("admin step-up", () => {
       }),
     );
 
-    await page.goto(`${ADMIN_BASE}/admin/step-up`);
+    test.skip(!(await reachable(LOCAL_ADMIN)), "admin app is not on localhost:5175");
+    await page.goto(`${LOCAL_ADMIN}/admin/step-up`);
     await page.getByRole("button", { name: "Verify with passkey" }).click();
     await expect(page.getByRole("alert")).toHaveText(PASSKEY_INCOMPLETE);
     await expect(page).toHaveURL(/\/admin\/step-up$/);

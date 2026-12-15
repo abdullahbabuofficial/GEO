@@ -17,6 +17,8 @@ import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+const PASSKEY_HOST =
+  'Open this page as localhost to use a passkey. An IP address cannot complete the ceremony.';
 const RATE_LIMITED = 'Too many attempts. Wait a moment and try again.';
 
 function failureMessage(err: unknown): string {
@@ -33,6 +35,13 @@ const schema = z.object({
 });
 
 type Values = z.infer<typeof schema>;
+
+function assertPasskeyHost(rpId: string | undefined): void {
+  if (typeof window === 'undefined' || !rpId) return;
+  const host = window.location.hostname;
+  if (host === rpId || host.endsWith(`.${rpId}`)) return;
+  throw new Error(PASSKEY_HOST);
+}
 
 function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -58,6 +67,7 @@ async function createPasskey(displayName: string): Promise<{ ceremony_id: string
     throw new Error(PASSKEY_INCOMPLETE);
   }
   const options = await api.auth.setupOptions({ display_name: displayName });
+  assertPasskeyHost(options.rp?.id);
   let cred: PublicKeyCredential | null;
   try {
     cred = (await navigator.credentials.create({

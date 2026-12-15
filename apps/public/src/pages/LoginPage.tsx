@@ -7,6 +7,8 @@ import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+const PASSKEY_HOST =
+  'Open this page as localhost to use a passkey. An IP address cannot complete the ceremony.';
 const RATE_LIMITED = 'Too many attempts. Wait a moment and try again.';
 
 function failureMessage(err: unknown): string {
@@ -38,6 +40,14 @@ function base64URLToBuffer(value: string): ArrayBuffer {
   return buf;
 }
 
+/** localhost RP IDs are not valid on an IP host such as 127.0.0.1. */
+function assertPasskeyHost(rpId: string | undefined): void {
+  if (typeof window === 'undefined' || !rpId) return;
+  const host = window.location.hostname;
+  if (host === rpId || host.endsWith(`.${rpId}`)) return;
+  throw new Error(PASSKEY_HOST);
+}
+
 function toRequestOptions(options: Record<string, unknown>): PublicKeyCredentialRequestOptions {
   const allow = Array.isArray(options.allowCredentials)
     ? (options.allowCredentials as Array<{ id?: string }>).map((cred) => ({
@@ -60,6 +70,7 @@ async function runWebAuthn(options: Record<string, unknown>): Promise<Record<str
   if (typeof window === 'undefined' || !window.PublicKeyCredential || !options.challenge) {
     throw new Error(PASSKEY_INCOMPLETE);
   }
+  assertPasskeyHost(typeof options.rpId === 'string' ? options.rpId : undefined);
   let cred: PublicKeyCredential | null;
   try {
     cred = (await navigator.credentials.get({
