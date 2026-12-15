@@ -81,12 +81,23 @@ func main() {
 			if dbConfigured && pool == nil {
 				return errors.New("database pool unavailable")
 			}
-			if pool == nil {
-				return nil
+			if pool != nil {
+				c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				err := pool.Ping(c)
+				cancel()
+				if err != nil {
+					return err
+				}
 			}
-			c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			return pool.Ping(c)
+			if rdb != nil {
+				c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				err := rdb.Ping(c).Err()
+				cancel()
+				if err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 
