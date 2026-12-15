@@ -27,6 +27,10 @@ type Geofence struct {
 	Enabled     bool       `json:"enabled"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	// cacheVersion is geofences.cache_version from the committed statement.
+	// It is not part of the API response. Zero means this snapshot has no
+	// database version, so a later real write wins.
+	cacheVersion int64
 }
 
 // Trip matches OpenAPI Trip schema.
