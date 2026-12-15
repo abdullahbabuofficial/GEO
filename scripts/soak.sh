@@ -79,12 +79,17 @@ echo "==> bootstrap owner (if needed)"
 me="$(curl -fsS "$CORE_URL/api/v1/auth/me")"
 setup_required="$(python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("setup_required", True)).lower())' <<<"$me")"
 if [[ "$setup_required" == "true" ]]; then
-  curl -fsS -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
-    -H "Content-Type: application/json" \
-    -H "X-GEO-Bootstrap-Token: $BOOTSTRAP_TOKEN" \
-    -d "{\"bootstrap_token\":\"$BOOTSTRAP_TOKEN\",\"display_name\":\"Soak Owner\",\"attestation\":{}}" \
-    "$CORE_URL/api/v1/auth/setup" >/tmp/geo-soak-setup.json
-  echo "bootstrapped owner"
+  # Origin must be on GEO_RP_ORIGINS. Prefer the soak host, then the first allow-list entry.
+  SOAK_ORIGIN="${SOAK_WEBAUTHN_ORIGIN:-http://127.0.0.1:8080}"
+  if [[ -n "${GEO_RP_ORIGINS:-}" && ",${GEO_RP_ORIGINS}," != *",${SOAK_ORIGIN},"* ]]; then
+    SOAK_ORIGIN="${GEO_RP_ORIGINS%%,*}"
+  fi
+  go run ./scripts/soakattest \
+    -base "$CORE_URL" \
+    -token "$BOOTSTRAP_TOKEN" \
+    -origin "$SOAK_ORIGIN" \
+    -rpid "${GEO_RP_ID:-localhost}" \
+    -cookie-jar "$COOKIE_JAR"
 else
   echo "setup already completed — skipping bootstrap (enroll needs a fresh session cookie)"
 fi

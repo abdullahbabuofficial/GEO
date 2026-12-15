@@ -112,6 +112,13 @@ func (m *MemoryStore) UpdateOwner(ctx context.Context, owner Owner) error {
 func (m *MemoryStore) SaveCredential(ctx context.Context, cred Credential) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if prev, ok := m.credentials[cred.ID]; ok {
+		// Non-zero counters must move forward. Zero staying zero is a valid
+		// authenticator that does not implement a signature counter.
+		if cred.SignCount < prev.SignCount || (cred.SignCount == prev.SignCount && cred.SignCount != 0) {
+			return ErrUnauthorized
+		}
+	}
 	m.credentials[cred.ID] = cred
 	m.credByBytes[keyBytes(cred.CredentialID)] = cred.ID
 	return nil
@@ -247,9 +254,26 @@ func (m *MemoryStore) SetStepUp(ctx context.Context, sessionID string, expiresAt
 	return nil
 }
 
+// maxOutstandingCeremonies bounds unexpired challenges kept in memory.
+// Expired rows are dropped on every save, so a client cannot retain them forever.
+const maxOutstandingCeremonies = 64
+
+func (m *MemoryStore) pruneCeremoniesLocked(now time.Time) {
+	for id, c := range m.ceremonies {
+		if !now.Before(c.ExpiresAt) {
+			delete(m.ceremonies, id)
+		}
+	}
+}
+
 func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	m.pruneCeremoniesLocked(now)
+	if _, replacing := m.ceremonies[c.ID]; !replacing && len(m.ceremonies) >= maxOutstandingCeremonies {
+		return ErrTooManyCeremonies
+	}
 	m.ceremonies[c.ID] = c
 	return nil
 }
@@ -257,14 +281,13 @@ func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 func (m *MemoryStore) TakeCeremony(ctx context.Context, id string) (*Ceremony, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	m.pruneCeremoniesLocked(now)
 	c, ok := m.ceremonies[id]
 	if !ok {
 		return nil, ErrCeremonyExpired
 	}
 	delete(m.ceremonies, id)
-	if time.Now().UTC().After(c.ExpiresAt) {
-		return nil, ErrCeremonyExpired
-	}
 	return &c, nil
 }
 

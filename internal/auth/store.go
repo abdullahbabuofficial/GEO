@@ -16,6 +16,7 @@ var (
 	ErrStepUpRequired    = errors.New("admin step-up required")
 	ErrInvalidRecovery   = errors.New("invalid recovery code")
 	ErrCeremonyExpired   = errors.New("ceremony expired or missing")
+	ErrTooManyCeremonies = errors.New("too many ceremonies")
 	ErrDeviceRevoked     = errors.New("device revoked")
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrInvalidEnrollment = errors.New("invalid enrollment token")
@@ -32,8 +33,10 @@ type Store interface {
 	UpdateOwner(ctx context.Context, owner Owner) error
 
 	// SaveCredential inserts a credential or replaces the row with the same ID.
-	// Sign-count updates are a second save of that credential, so an implementation
-	// must upsert on ID. WP-02's Postgres store should keep that behavior.
+	// A replacement must reject a sign count that did not increase, except when
+	// both the stored and new counts are zero. The check and the write are one
+	// step so two verifications cannot both commit the same counter. WP-02's
+	// Postgres store should keep that compare-and-set.
 	SaveCredential(ctx context.Context, cred Credential) error
 	ListCredentials(ctx context.Context, ownerID string) ([]Credential, error)
 	GetCredentialByCredentialID(ctx context.Context, credentialID []byte) (*Credential, error)

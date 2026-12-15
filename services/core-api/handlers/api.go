@@ -60,6 +60,10 @@ func writeError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error": map[string]any{"code": "not_found", "message": "not found"},
 		})
+	case errors.Is(err, auth.ErrTooManyCeremonies):
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": map[string]any{"code": "rate_limited", "message": "too many ceremonies"},
+		})
 	case errors.Is(err, auth.ErrInvalidEnrollment), errors.Is(err, auth.ErrCeremonyExpired):
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": map[string]any{"code": "validation_error", "message": err.Error()},
