@@ -2,7 +2,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 /**
  * Dark basemap placeholder using OSM raster tiles.
- * Replace with self-hosted PMTiles / vector style later.
+ * Replace with self-hosted PMTiles / vector style later — see `pmtiles.ts`.
  */
 export const DARK_BASEMAP_STYLE: StyleSpecification = {
   version: 8,

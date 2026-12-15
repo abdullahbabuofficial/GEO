@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { StateSwitcher, StateView, type ViewState } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
@@ -11,6 +12,10 @@ export type DemoPageProps = {
   emptyDescription?: string;
   errorDescription?: string;
   partialDescription?: string;
+  /** Query-derived five-state; URL `?state=` still overrides for design QA. */
+  derivedState?: ViewState;
+  onRetry?: () => void;
+  hideSwitcher?: boolean;
 };
 
 export function DemoPage({
@@ -21,8 +26,14 @@ export function DemoPage({
   emptyDescription,
   errorDescription,
   partialDescription,
+  derivedState,
+  onRetry,
+  hideSwitcher,
 }: DemoPageProps) {
-  const { state, setState } = useViewState();
+  const { state: urlState, setState } = useViewState();
+  const [params] = useSearchParams();
+  const hasOverride = params.has('state');
+  const state = hasOverride ? urlState : (derivedState ?? urlState);
   const reduce = useReducedMotion();
 
   return (
@@ -45,7 +56,7 @@ export function DemoPage({
         }}
         errorProps={{
           description: errorDescription ?? 'Upstream telemetry is unreachable.',
-          onRetry: () => setState('active' as ViewState),
+          onRetry: onRetry ?? (() => setState('active' as ViewState)),
         }}
         partialProps={{
           description:
@@ -56,7 +67,7 @@ export function DemoPage({
         {children}
       </StateView>
 
-      <StateSwitcher value={state} onChange={setState} />
+      {hideSwitcher ? null : <StateSwitcher value={state} onChange={setState} />}
     </div>
   );
 }

@@ -1,16 +1,26 @@
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api, deriveViewState } from '@geo/api-client';
 import { APP_ROUTES, placeDetailPath } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
-import { mockPlaces } from '../data/mock';
 
 export function PlacesPage() {
+  const placesQ = useQuery({
+    queryKey: ['geofences'],
+    queryFn: () => api.geofences.list(),
+  });
+  const places = placesQ.data?.geofences ?? [];
+  const derivedState = deriveViewState([placesQ], placesQ.isSuccess && places.length === 0);
+
   return (
     <DemoPage
       title="Places"
       description="Geofences and named places for presence alerts."
       emptyTitle="No places defined"
       emptyDescription="Create a geofence to monitor arrivals and exits."
+      derivedState={derivedState}
+      onRetry={() => void placesQ.refetch()}
     >
       <div className="mb-3">
         <Button asChild>
@@ -18,7 +28,7 @@ export function PlacesPage() {
         </Button>
       </div>
       <ul className="space-y-2">
-        {mockPlaces.map((p) => (
+        {places.map((p) => (
           <li key={p.id}>
             <Link
               to={placeDetailPath(p.id)}
@@ -27,10 +37,13 @@ export function PlacesPage() {
               <div>
                 <p className="font-medium text-text">{p.name}</p>
                 <p className="text-xs capitalize text-text-muted">
-                  {p.type} · {p.radiusM}m
+                  {p.radius_m != null ? `circle · ${p.radius_m}m` : 'polygon'} ·{' '}
+                  {p.enabled ? 'enabled' : 'disabled'}
                 </p>
               </div>
-              <span className="geo-mono text-xs text-accent-2">{p.devicesInside} inside</span>
+              <span className="geo-mono text-xs text-accent-2">
+                {p.triggers.join('/')}
+              </span>
             </Link>
           </li>
         ))}

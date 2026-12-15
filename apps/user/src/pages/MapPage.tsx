@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, deriveViewState } from '@geo/api-client';
 import {
   Button,
   Sheet,
@@ -7,6 +9,7 @@ import {
   SheetTitle,
   StateSwitcher,
   StateView,
+  type ViewState,
 } from '@geo/ui';
 import {
   LazyMapView,
@@ -15,14 +18,13 @@ import {
   type Map,
   type MapViewHandle,
 } from '@geo/maps';
+import { useSearchParams } from 'react-router-dom';
 
 import { useViewState } from '../hooks/useViewState';
 import { useBrowserLocation } from '../hooks/useBrowserLocation';
 import { useUiStore } from '../store/uiStore';
-import { mockDevices, mockLivePoint } from '../data/mock';
 
-function paintLiveLayer(map: Map, lon: number, lat: number, accuracyM: number) {
-  const sourceId = 'accuracy';
+function paintLiveLayer(map: Map, lon: number, lat: number, accuracyM: number, sourceId = 'accuracy') {
   const circle = accuracyCircle(lon, lat, accuracyM);
   const existing = map.getSource(sourceId) as { setData?: (d: unknown) => void } | undefined;
   if (existing?.setData) {
@@ -30,40 +32,106 @@ function paintLiveLayer(map: Map, lon: number, lat: number, accuracyM: number) {
   } else if (!map.getSource(sourceId)) {
     map.addSource(sourceId, { type: 'geojson', data: circle });
     map.addLayer({
-      id: 'accuracy-fill',
+      id: `${sourceId}-fill`,
       type: 'fill',
       source: sourceId,
       paint: { 'fill-color': '#38BDF8', 'fill-opacity': 0.15 },
     });
     map.addLayer({
-      id: 'accuracy-line',
+      id: `${sourceId}-line`,
       type: 'line',
       source: sourceId,
       paint: { 'line-color': '#38BDF8', 'line-width': 1.5 },
     });
     addMarker(map, [lon, lat], { color: '#14B8A6' });
   }
-  map.flyTo({ center: [lon, lat], zoom: 13, essential: true });
 }
 
 export function MapPage() {
-  const { state, setState } = useViewState();
+  const { state: urlState, setState } = useViewState();
+  const [params] = useSearchParams();
   const mapRef = useRef<MapViewHandle>(null);
   const { mapSheetOpen, setMapSheetOpen } = useUiStore();
   const loc = useBrowserLocation();
+  const qc = useQueryClient();
 
-  const lon = loc.fix?.longitude ?? mockLivePoint.lon;
-  const lat = loc.fix?.latitude ?? mockLivePoint.lat;
-  const accuracy = loc.fix?.accuracy ?? mockLivePoint.accuracyM;
+  const liveQ = useQuery({
+    queryKey: ['locations', 'live'],
+    queryFn: () => api.locations.live(),
+    refetchInterval: 10_000,
+  });
+  const devicesQ = useQuery({
+    queryKey: ['devices'],
+    queryFn: () => api.devices.list(),
+  });
+
+  const devices = devicesQ.data?.devices ?? [];
+  const livePoints = liveQ.data?.points ?? [];
+  const primaryDevice = devices.find((d) => d.status === 'active') ?? devices[0];
+
+  const startMut = useMutation({
+    mutationFn: (record: boolean) => {
+      if (!primaryDevice) throw new Error('No enrolled device');
+      return api.sessions.start({ device_id: primaryDevice.id, record });
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+  });
+  const pauseMut = useMutation({
+    mutationFn: () => {
+      if (!primaryDevice) throw new Error('No enrolled device');
+      return api.sessions.pause({ device_id: primaryDevice.id });
+    },
+  });
+  const stopMut = useMutation({
+    mutationFn: () => {
+      if (!primaryDevice) throw new Error('No enrolled device');
+      return api.sessions.stop({ device_id: primaryDevice.id });
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+  });
+
+  const remote = livePoints[0];
+  const lon = loc.fix?.longitude ?? remote?.longitude ?? 0;
+  const lat = loc.fix?.latitude ?? remote?.latitude ?? 20;
+  const accuracy = loc.fix?.accuracy ?? remote?.accuracy_m ?? 50;
+  const hasAnyFix = Boolean(loc.fix || remote);
+
+  const queryState = deriveViewState(
+    [liveQ, devicesQ],
+    liveQ.isSuccess && devicesQ.isSuccess && !hasAnyFix && devices.length === 0,
+  ) as ViewState;
+
+  const state = params.has('state') ? urlState : queryState;
+  const recording =
+    loc.isRecording || startMut.data?.recording === true;
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();
-    if (map && loc.fix) paintLiveLayer(map, lon, lat, accuracy);
-  }, [loc.fix, lon, lat, accuracy]);
+    if (!map) return;
+    if (loc.fix) {
+      paintLiveLayer(map, loc.fix.longitude, loc.fix.latitude, loc.fix.accuracy, 'this-device');
+      map.flyTo({
+        center: [loc.fix.longitude, loc.fix.latitude],
+        zoom: 13,
+        essential: true,
+      });
+    }
+    livePoints.forEach((p, i) => {
+      paintLiveLayer(map, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`);
+    });
+  }, [loc.fix, livePoints]);
+
+  const deviceRows = useMemo(() => {
+    const byId = new globalThis.Map(livePoints.map((p) => [p.device_id, p]));
+    return devices.map((d) => ({
+      device: d,
+      live: byId.get(d.id),
+    }));
+  }, [devices, livePoints]);
 
   return (
     <div className="relative h-[calc(100dvh-3.5rem-4rem)] lg:h-full">
-      {loc.isRecording ? (
+      {recording ? (
         <div
           className="absolute left-0 right-0 top-0 z-30 bg-critical px-3 py-2 text-center text-xs font-medium text-bg"
           role="status"
@@ -84,11 +152,14 @@ export function MapPage() {
         errorProps={{
           className: 'm-4',
           description: 'Map telemetry feed failed.',
-          onRetry: () => setState('active'),
+          onRetry: () => {
+            void liveQ.refetch();
+            void devicesQ.refetch();
+          },
         }}
         partialProps={{
           className: 'absolute left-3 right-3 top-3 z-20',
-          description: 'Showing last known fix. Carrier corroboration pending.',
+          description: 'Showing browser and/or partial API fixes. Some feeds failed.',
         }}
       >
         {(state === 'active' || state === 'partial') && (
@@ -96,8 +167,21 @@ export function MapPage() {
             ref={mapRef}
             className="absolute inset-0"
             center={[lon, lat]}
-            zoom={12}
-            onReady={(map) => paintLiveLayer(map, lon, lat, accuracy)}
+            zoom={hasAnyFix ? 12 : 2}
+            onReady={(map) => {
+              if (loc.fix) {
+                paintLiveLayer(
+                  map,
+                  loc.fix.longitude,
+                  loc.fix.latitude,
+                  loc.fix.accuracy,
+                  'this-device',
+                );
+              }
+              livePoints.forEach((p, i) => {
+                paintLiveLayer(map, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`);
+              });
+            }}
           />
         )}
 
@@ -106,7 +190,12 @@ export function MapPage() {
             <p className="font-medium text-text">Live layer · {loc.mode}</p>
             <p className="text-text-muted">TTL ≤ 90s · volatile · browser foreground only</p>
             {loc.fix ? (
-              <p className="geo-mono mt-1 text-accent">±{Math.round(loc.fix.accuracy)}m</p>
+              <p className="geo-mono mt-1 text-accent">±{Math.round(loc.fix.accuracy)}m (this device)</p>
+            ) : null}
+            {remote ? (
+              <p className="geo-mono mt-1 text-accent-2">
+                API live · {livePoints.length} point{livePoints.length === 1 ? '' : 's'}
+              </p>
             ) : null}
             {loc.error ? <p className="mt-1 text-critical">{loc.error}</p> : null}
             {loc.permission === 'denied' ? (
@@ -116,14 +205,24 @@ export function MapPage() {
         </div>
 
         <div className="pointer-events-none absolute bottom-28 left-3 right-3 z-10 flex flex-wrap justify-center gap-2 lg:bottom-6">
-          <Button className="pointer-events-auto min-h-11 shadow-float" size="sm" onClick={loc.startLive}>
+          <Button
+            className="pointer-events-auto min-h-11 shadow-float"
+            size="sm"
+            onClick={() => {
+              loc.startLive();
+              if (primaryDevice) startMut.mutate(false);
+            }}
+          >
             Start live
           </Button>
           <Button
             className="pointer-events-auto min-h-11 shadow-float"
             variant="secondary"
             size="sm"
-            onClick={loc.pause}
+            onClick={() => {
+              loc.pause();
+              if (primaryDevice) pauseMut.mutate();
+            }}
           >
             Pause
           </Button>
@@ -131,7 +230,10 @@ export function MapPage() {
             className="pointer-events-auto min-h-11 shadow-float"
             variant="secondary"
             size="sm"
-            onClick={loc.startRecording}
+            onClick={() => {
+              loc.startRecording();
+              if (primaryDevice) startMut.mutate(true);
+            }}
           >
             Record trip
           </Button>
@@ -139,7 +241,10 @@ export function MapPage() {
             className="pointer-events-auto min-h-11 shadow-float"
             variant="danger"
             size="sm"
-            onClick={loc.stop}
+            onClick={() => {
+              loc.stop();
+              if (primaryDevice) stopMut.mutate();
+            }}
           >
             Stop
           </Button>
@@ -171,22 +276,26 @@ export function MapPage() {
               Browser agents cannot background-track like native apps. Use Android/iOS agents for that.
             </SheetDescription>
             <ul className="mt-4 space-y-2">
-              {mockDevices.map((d) => (
+              {deviceRows.map(({ device: d, live }) => (
                 <li
                   key={d.id}
                   className="flex min-h-11 items-center justify-between rounded-geo border border-border bg-surface-elevated px-3 py-2 text-sm"
                 >
                   <div>
-                    <p className="font-medium text-text">{d.name}</p>
+                    <p className="font-medium text-text">{d.label}</p>
                     <p className="text-xs text-text-muted">
-                      {d.status} · {d.lastSeen}
+                      {d.status}
+                      {live ? ` · ${live.stale ? 'stale' : 'live'}` : ' · no live fix'}
                     </p>
                   </div>
                   <span className="geo-mono text-xs text-accent">
-                    {d.accuracyM ? `±${d.accuracyM}m` : '—'}
+                    {live?.accuracy_m != null ? `±${Math.round(live.accuracy_m)}m` : '—'}
                   </span>
                 </li>
               ))}
+              {deviceRows.length === 0 ? (
+                <li className="text-sm text-text-muted">No enrolled devices yet.</li>
+              ) : null}
             </ul>
           </SheetContent>
         </Sheet>

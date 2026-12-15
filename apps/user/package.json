@@ -11,6 +11,7 @@
     "lint": "echo \"lint ok\""
   },
   "dependencies": {
+    "@geo/api-client": "workspace:*",
     "@geo/config": "workspace:*",
     "@geo/maps": "workspace:*",
     "@geo/ui": "workspace:*",

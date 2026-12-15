@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { StateSwitcher, StateView } from '@geo/ui';
+import { StateSwitcher, StateView, type ViewState } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
 
 export function DemoPage({
@@ -9,14 +10,24 @@ export function DemoPage({
   children,
   emptyTitle,
   emptyDescription,
+  derivedState,
+  onRetry,
+  hideSwitcher,
+  errorDescription,
 }: {
   title: string;
   description?: string;
   children: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
+  derivedState?: ViewState;
+  onRetry?: () => void;
+  hideSwitcher?: boolean;
+  errorDescription?: string;
 }) {
-  const { state, setState } = useViewState();
+  const { state: urlState, setState } = useViewState();
+  const [params] = useSearchParams();
+  const state = params.has('state') ? urlState : (derivedState ?? urlState);
   const reduce = useReducedMotion();
 
   return (
@@ -38,7 +49,8 @@ export function DemoPage({
           description: emptyDescription ?? 'This surface has no content yet.',
         }}
         errorProps={{
-          onRetry: () => setState('active'),
+          description: errorDescription,
+          onRetry: onRetry ?? (() => setState('active')),
         }}
         partialProps={{
           description: 'Some identity checks are still pending.',
@@ -47,7 +59,9 @@ export function DemoPage({
         {children}
       </StateView>
 
-      <StateSwitcher value={state} onChange={setState} className="bottom-4" />
+      {hideSwitcher ? null : (
+        <StateSwitcher value={state} onChange={setState} className="bottom-4" />
+      )}
     </div>
   );
 }

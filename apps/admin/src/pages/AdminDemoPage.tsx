@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { StateSwitcher, StateView, type ViewState } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
 
@@ -6,12 +7,27 @@ export function AdminDemoPage({
   title,
   description,
   children,
+  derivedState,
+  onRetry,
+  emptyTitle,
+  emptyDescription,
+  partialDescription,
+  hideSwitcher,
 }: {
   title: string;
   description?: string;
   children: ReactNode;
+  derivedState?: ViewState;
+  onRetry?: () => void;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  partialDescription?: string;
+  hideSwitcher?: boolean;
 }) {
-  const { state, setState } = useViewState();
+  const { state: urlState, setState } = useViewState();
+  const [params] = useSearchParams();
+  const state = params.has('state') ? urlState : (derivedState ?? urlState);
+
   return (
     <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
       <header>
@@ -21,14 +37,22 @@ export function AdminDemoPage({
       </header>
       <StateView
         state={state}
-        emptyProps={{ title: `No ${title.toLowerCase()} data`, description: 'Nothing to show yet.' }}
-        errorProps={{ description: 'Admin API unreachable.', onRetry: () => setState('active' as ViewState) }}
-        partialProps={{ description: 'Partial metrics — some dependencies degraded.' }}
+        emptyProps={{
+          title: emptyTitle ?? `No ${title.toLowerCase()} data`,
+          description: emptyDescription ?? 'Nothing to show yet.',
+        }}
+        errorProps={{
+          description: 'Admin API unreachable.',
+          onRetry: onRetry ?? (() => setState('active' as ViewState)),
+        }}
+        partialProps={{
+          description: partialDescription ?? 'Partial metrics — some dependencies degraded.',
+        }}
         loadingProps={{ rows: 4, label: `Loading ${title}` }}
       >
         {children}
       </StateView>
-      <StateSwitcher value={state} onChange={setState} />
+      {hideSwitcher ? null : <StateSwitcher value={state} onChange={setState} />}
     </div>
   );
 }
