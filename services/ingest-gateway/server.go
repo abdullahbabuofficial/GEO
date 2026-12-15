@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/privacy"
@@ -12,17 +14,15 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var upgrader = websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		// Scaffold: tighten to GEO_RP_ORIGINS in production.
-		return true
-	},
-}
-
 // NewRouter builds the ingest-gateway HTTP/WS surface.
 func NewRouter(g *Gateway) http.Handler {
+	upgrader := websocket.Upgrader{
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+		CheckOrigin:     g.checkOrigin,
+	}
+	g.wsUpgrader = &upgrader
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -52,6 +52,30 @@ func noStoreMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func (g *Gateway) checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	prod := isProductionEnv()
+	if len(g.AllowOrigins) == 0 {
+		// Development scaffold: allow all. Production requires GEO_RP_ORIGINS.
+		return !prod
+	}
+	if origin == "" {
+		// Non-browser clients (device apps) often omit Origin.
+		return true
+	}
+	for _, allowed := range g.AllowOrigins {
+		if strings.EqualFold(allowed, origin) {
+			return true
+		}
+	}
+	return false
+}
+
+func isProductionEnv() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("GEO_ENV")))
+	return env == "production" || env == "prod"
+}
+
 func (g *Gateway) handleTelemetryWS(w http.ResponseWriter, r *http.Request) {
 	deviceID := r.Header.Get("X-Device-Id")
 	sessionID := r.Header.Get("X-Device-Session")
@@ -64,7 +88,7 @@ func (g *Gateway) handleTelemetryWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := upgrader.Upgrade(w, r, nil)
+	conn, err := g.wsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
@@ -110,7 +134,7 @@ func (g *Gateway) handleLiveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := upgrader.Upgrade(w, r, nil)
+	conn, err := g.wsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}

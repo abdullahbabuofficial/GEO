@@ -32,8 +32,12 @@ func main() {
 	deviceSecrets := parseKV(os.Getenv("INGEST_DEVICE_SECRETS"))
 	liveTokens := parseKV(os.Getenv("INGEST_LIVE_TOKENS"))
 	if len(liveTokens) == 0 {
-		// Dev scaffold token — replace in production.
-		liveTokens["dev-live-token"] = "*"
+		if isProduction() {
+			log.Printf("GEO_ENV=production: INGEST_LIVE_TOKENS unset — live WS auth has no tokens (dev default disabled)")
+		} else {
+			// Dev scaffold token — disabled when GEO_ENV=production.
+			liveTokens["dev-live-token"] = "*"
+		}
 	}
 
 	gw := &Gateway{
@@ -44,6 +48,7 @@ func main() {
 		DeviceAuth: NewDeviceAuth(deviceSecrets),
 		LiveAuth:   NewLiveClientAuth(liveTokens),
 		LiveTTL:    time.Duration(ttlSec) * time.Second,
+		AllowOrigins: splitCSV(os.Getenv("GEO_RP_ORIGINS")),
 	}
 
 	log.Printf("ingest-gateway listening on %s (live TTL=%ds)", addr, ttlSec)
@@ -57,6 +62,27 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func isProduction() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("GEO_ENV")))
+	return env == "production" || env == "prod"
+}
+
+func splitCSV(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // parseKV parses "id:secret,id2:secret2" maps.

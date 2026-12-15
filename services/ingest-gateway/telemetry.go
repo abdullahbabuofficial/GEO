@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/privacy"
+	"github.com/gorilla/websocket"
 )
 
 // TelemetryMessage is the inbound device payload.
@@ -48,13 +49,15 @@ type LiveSnapshot struct {
 
 // Gateway owns live + durable paths.
 type Gateway struct {
-	Live       LiveStore
-	Trips      TripStore
-	Recording  *RecordingRegistry
-	Hub        *LiveHub
-	DeviceAuth *DeviceAuth
-	LiveAuth   *LiveClientAuth
-	LiveTTL    time.Duration
+	Live         LiveStore
+	Trips        TripStore
+	Recording    *RecordingRegistry
+	Hub          *LiveHub
+	DeviceAuth   *DeviceAuth
+	LiveAuth     *LiveClientAuth
+	LiveTTL      time.Duration
+	AllowOrigins []string // when set (or GEO_ENV=production), WS CheckOrigin is restricted
+	wsUpgrader   *websocket.Upgrader
 }
 
 // HandleTelemetry processes one inbound device message.
