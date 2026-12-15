@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
+	"github.com/abdullahbabuofficial/GEO/services/core-api/handlers"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -391,4 +392,25 @@ func TestSessionMiddlewareDatabaseOutageIs503(t *testing.T) {
 	h.ServeHTTP(plainRR, plain)
 	require.True(t, called)
 	require.Equal(t, http.StatusOK, plainRR.Code)
+}
+
+func TestLogoutKeepsCookieWhenSessionStoreIsDown(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      dbDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	api := &handlers.API{Auth: svc, Store: svc.Store}
+	h := middleware.Session(svc)(http.HandlerFunc(api.Logout))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+	for _, c := range rr.Result().Cookies() {
+		require.NotContains(t, c.Name, "geo_session")
+	}
 }

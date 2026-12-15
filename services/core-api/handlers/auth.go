@@ -466,9 +466,19 @@ func (a *API) Recovery(w http.ResponseWriter, r *http.Request) {
 }
 
 // Logout revokes the current session and clears the cookie.
+// A database outage leaves the cookie in place and returns 503 so the
+// client can retry. Clearing it first would drop the only copy of the token
+// while the server session stayed valid.
 func (a *API) Logout(w http.ResponseWriter, r *http.Request) {
+	if middleware.SessionUnavailable(r.Context()) {
+		writeError(w, auth.ErrDBUnavailable)
+		return
+	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
-		_ = a.Store.RevokeSession(r.Context(), sess.ID)
+		if err := a.Store.RevokeSession(r.Context(), sess.ID); err != nil {
+			writeError(w, err)
+			return
+		}
 		a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.logout", "session", sess.ID, nil)
 	}
 	middleware.ClearSessionCookie(w, a.Auth.CookieName)
