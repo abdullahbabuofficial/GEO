@@ -14,6 +14,13 @@ func TestResolveClientIPIgnoresUntrustedForwardedFor(t *testing.T) {
 	}
 }
 
+func TestNoProxyHostsKeepsStaticList(t *testing.T) {
+	set := newTrustedProxies("10.9.9.9", "")
+	if got := len(set.current()); got != 1 {
+		t.Fatalf("static proxies: %d", got)
+	}
+}
+
 func TestResolveClientIPTrustsProxyHop(t *testing.T) {
 	trusted := parseTrustedProxies("10.0.0.5, 10.0.0.0/8")
 	req := httptestRequest("10.0.0.5:8080")

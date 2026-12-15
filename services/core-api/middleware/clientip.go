@@ -5,15 +5,19 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 )
 
 // TrustedRealIP sets RemoteAddr from the connecting peer. X-Forwarded-For and
-// X-Real-IP are honored only when that peer is listed in GEO_TRUSTED_PROXIES
-// (comma-separated IPs or CIDRs). A header from any other peer is ignored.
+// X-Real-IP are honored only when that peer is a trusted proxy: an address in
+// GEO_TRUSTED_PROXIES, or the current address of a name in
+// GEO_TRUSTED_PROXY_HOSTS (Compose sets this to nginx). A header from any
+// other peer is ignored.
 func TrustedRealIP(next http.Handler) http.Handler {
-	trusted := parseTrustedProxies(os.Getenv("GEO_TRUSTED_PROXIES"))
+	proxies := newTrustedProxies(os.Getenv("GEO_TRUSTED_PROXIES"), os.Getenv("GEO_TRUSTED_PROXY_HOSTS"))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ip := resolveClientIP(r, trusted); ip != "" {
+		if ip := resolveClientIP(r, proxies.current()); ip != "" {
 			r.RemoteAddr = net.JoinHostPort(ip, "0")
 		}
 		next.ServeHTTP(w, r)
@@ -67,6 +71,52 @@ func peerIP(remoteAddr string) string {
 	return host
 }
 
+type trustedProxies struct {
+	static []*net.IPNet
+	hosts  []string
+
+	mu       sync.Mutex
+	resolved []*net.IPNet
+	until    time.Time
+}
+
+func newTrustedProxies(cidrs, hosts string) *trustedProxies {
+	var names []string
+	for _, host := range strings.Split(hosts, ",") {
+		if host = strings.TrimSpace(host); host != "" {
+			names = append(names, host)
+		}
+	}
+	return &trustedProxies{static: parseTrustedProxies(cidrs), hosts: names}
+}
+
+func (t *trustedProxies) current() []*net.IPNet {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	if now.Before(t.until) {
+		return append(append([]*net.IPNet{}, t.static...), t.resolved...)
+	}
+	var resolved []*net.IPNet
+	for _, host := range t.hosts {
+		ips, err := net.LookupHost(host)
+		if err != nil {
+			continue
+		}
+		for _, raw := range ips {
+			if ip := net.ParseIP(raw); ip != nil {
+				resolved = append(resolved, ipNet(ip))
+			}
+		}
+	}
+	t.resolved = resolved
+	t.until = now.Add(30 * time.Second)
+	return append(append([]*net.IPNet{}, t.static...), t.resolved...)
+}
+
 func parseTrustedProxies(raw string) []*net.IPNet {
 	var nets []*net.IPNet
 	for _, part := range strings.Split(raw, ",") {
@@ -75,11 +125,7 @@ func parseTrustedProxies(raw string) []*net.IPNet {
 			continue
 		}
 		if ip := net.ParseIP(part); ip != nil {
-			bits := 32
-			if ip.To4() == nil {
-				bits = 128
-			}
-			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			nets = append(nets, ipNet(ip))
 			continue
 		}
 		_, network, err := net.ParseCIDR(part)
@@ -88,6 +134,14 @@ func parseTrustedProxies(raw string) []*net.IPNet {
 		}
 	}
 	return nets
+}
+
+func ipNet(ip net.IP) *net.IPNet {
+	bits := 32
+	if ip.To4() == nil {
+		bits = 128
+	}
+	return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}
 }
 
 func ipInNets(ip net.IP, nets []*net.IPNet) bool {
