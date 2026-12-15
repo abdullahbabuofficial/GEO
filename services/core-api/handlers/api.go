@@ -18,11 +18,14 @@ type LiveDeviceClearer func(ctx context.Context, deviceID string) error
 
 // API holds shared dependencies for HTTP handlers.
 type API struct {
-	Auth            *auth.Service
-	Store           auth.Store
-	DB              *pgxpool.Pool
-	Redis           *redis.Client
-	Resources       *ResourceStore
+	Auth      *auth.Service
+	Store     auth.Store
+	DB        *pgxpool.Pool
+	Redis     *redis.Client
+	Resources *ResourceStore
+	// fenceVersions records the newest applied geofence cache version per
+	// owner and id, including tombstones for deletes. Guarded by geofenceCacheMu.
+	fenceVersions   map[string]time.Time
 	LiveTTL         time.Duration
 	Ready           func() error
 	ClearLiveDevice LiveDeviceClearer

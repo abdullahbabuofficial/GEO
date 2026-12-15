@@ -57,7 +57,7 @@ func TestPersistGeofenceCommitsAndHonorsRLS(t *testing.T) {
 		}}},
 		Triggers: []string{"enter", "exit"}, Enabled: true, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := api.persistGeofence(ctx, circle); err != nil {
+	if _, err := api.persistGeofence(ctx, circle); err != nil {
 		t.Fatal(err)
 	}
 	poly := Geofence{
@@ -67,7 +67,7 @@ func TestPersistGeofenceCommitsAndHonorsRLS(t *testing.T) {
 		}}},
 		Triggers: []string{"enter"}, Enabled: true, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := api.persistGeofence(ctx, poly); err != nil {
+	if _, err := api.persistGeofence(ctx, poly); err != nil {
 		t.Fatal(err)
 	}
 	var n, withGeom int
@@ -90,7 +90,7 @@ func TestPersistGeofenceCommitsAndHonorsRLS(t *testing.T) {
 	if unset != 0 {
 		t.Fatalf("unset guc saw %d", unset)
 	}
-	if err := api.deletePersistedGeofence(ctx, ownerID, circle.ID); err != nil {
+	if _, err := api.deletePersistedGeofence(ctx, ownerID, circle.ID); err != nil {
 		t.Fatal(err)
 	}
 	var active bool

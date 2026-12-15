@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +12,54 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func TestGeofenceCacheSkipsOlderSnapshot(t *testing.T) {
+	api := &API{Resources: NewResourceStore()}
+	base := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+	newer := Geofence{ID: "g", OwnerID: "o", Name: "new", Enabled: true, UpdatedAt: base.Add(2 * time.Second)}
+	older := Geofence{ID: "g", OwnerID: "o", Name: "old", Enabled: false, UpdatedAt: base}
+	api.applyGeofenceCache(newer, newer.UpdatedAt, false)
+	api.applyGeofenceCache(older, older.UpdatedAt, false)
+	got, ok := api.resources().GetGeofence("o", "g")
+	if !ok || got.Name != "new" || !got.Enabled {
+		t.Fatalf("older snapshot overwrote cache: ok=%v name=%q enabled=%v", ok, got.Name, got.Enabled)
+	}
+
+	tomb := base.Add(3 * time.Second)
+	api.applyGeofenceCache(newer, tomb, true)
+	if _, ok := api.resources().GetGeofence("o", "g"); ok {
+		t.Fatal("delete tombstone left the fence visible")
+	}
+	api.applyGeofenceCache(newer, newer.UpdatedAt, false)
+	if _, ok := api.resources().GetGeofence("o", "g"); ok {
+		t.Fatal("older snapshot resurrected a deleted fence")
+	}
+
+	back := Geofence{ID: "g", OwnerID: "o", Name: "back", Enabled: true, UpdatedAt: tomb.Add(time.Second)}
+	api.applyGeofenceCache(back, back.UpdatedAt, false)
+	got, ok = api.resources().GetGeofence("o", "g")
+	if !ok || got.Name != "back" {
+		t.Fatalf("newer write after tombstone: ok=%v name=%q", ok, got.Name)
+	}
+
+	// Force out-of-order applies from many goroutines. The highest version wins.
+	const n = 32
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ver := base.Add(time.Duration(i) * time.Millisecond)
+			g := Geofence{ID: "race", OwnerID: "o", Name: fmt.Sprintf("v%d", i), Enabled: true, UpdatedAt: ver}
+			api.applyGeofenceCache(g, ver, i%5 == 0)
+		}(i)
+	}
+	wg.Wait()
+	got, ok = api.resources().GetGeofence("o", "race")
+	if !ok || got.Name != "v31" || !got.Enabled {
+		t.Fatalf("out-of-order apply winner: ok=%v name=%q enabled=%v", ok, got.Name, got.Enabled)
+	}
+}
 
 func TestScheduleGeofenceMemoryKeepsDisabledFence(t *testing.T) {
 	api := &API{Resources: NewResourceStore()}
@@ -57,7 +107,7 @@ func TestPersistGeofenceReturnsDatabaseError(t *testing.T) {
 
 	api := &API{DB: pool}
 	radius := 100.0
-	err = api.persistGeofence(context.Background(), Geofence{
+	_, err = api.persistGeofence(context.Background(), Geofence{
 		ID:      uuid.NewString(),
 		OwnerID: uuid.NewString(),
 		Name:    "Home",

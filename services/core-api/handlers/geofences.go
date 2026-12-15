@@ -79,11 +79,13 @@ func (a *API) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := a.persistGeofence(r.Context(), g); err != nil {
+	updated, err := a.persistGeofence(r.Context(), g)
+	if err != nil {
 		log.Printf("geofence persist failed")
 		writePersistError(w, err)
 		return
 	}
+	g.UpdatedAt = updated
 	a.scheduleGeofenceMemory(r.Context(), g, false)
 	writeJSON(w, http.StatusCreated, g)
 }
@@ -165,11 +167,13 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	g.UpdatedAt = time.Now().UTC()
-	if err := a.persistGeofence(r.Context(), g); err != nil {
+	updated, err := a.persistGeofence(r.Context(), g)
+	if err != nil {
 		log.Printf("geofence persist failed")
 		writePersistError(w, err)
 		return
 	}
+	g.UpdatedAt = updated
 	a.scheduleGeofenceMemory(r.Context(), g, false)
 	writeJSON(w, http.StatusOK, g)
 }
@@ -189,10 +193,16 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := a.deletePersistedGeofence(r.Context(), sess.OwnerID, id); err != nil {
+	updated, err := a.deletePersistedGeofence(r.Context(), sess.OwnerID, id)
+	if err != nil {
 		log.Printf("geofence delete persist failed")
 		writePersistError(w, err)
 		return
+	}
+	if updated.After(g.UpdatedAt) {
+		g.UpdatedAt = updated
+	} else {
+		g.UpdatedAt = g.UpdatedAt.Add(time.Nanosecond)
 	}
 	a.scheduleGeofenceMemory(r.Context(), g, true)
 	w.WriteHeader(http.StatusNoContent)
@@ -271,10 +281,14 @@ func firstNonNilRadius(a, b *float64) *float64 {
 }
 
 // persistGeofence writes the fence in the request transaction with
-// app.current_owner_id set. A failed insert is returned to the caller.
-func (a *API) persistGeofence(ctx context.Context, g Geofence) error {
+// app.current_owner_id set. The returned time is the committed updated_at,
+// used as the cache version. A failed insert is returned to the caller.
+func (a *API) persistGeofence(ctx context.Context, g Geofence) (time.Time, error) {
 	if a.DB == nil && auth.TxFromContext(ctx) == nil {
-		return nil
+		if g.UpdatedAt.IsZero() {
+			return time.Now().UTC(), nil
+		}
+		return g.UpdatedAt, nil
 	}
 	shape := "polygon"
 	var lat, lon, radius any
@@ -288,21 +302,22 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) error {
 	if g.Geometry.Type != "" && len(g.Geometry.Coordinates) > 0 {
 		raw, err := json.Marshal(g.Geometry)
 		if err != nil {
-			return err
+			return time.Time{}, err
 		}
 		geojson = string(raw)
 	}
-	return auth.ExecInOwnerTx(ctx, a.DB, g.OwnerID, func(ctx context.Context, q auth.Querier) error {
-		_, err := q.Exec(ctx, `
+	var updated time.Time
+	err := auth.ExecInOwnerTx(ctx, a.DB, g.OwnerID, func(ctx context.Context, q auth.Querier) error {
+		return q.QueryRow(ctx, `
 			INSERT INTO geofences (id, owner_id, name, shape, center, radius_m, geom, active, metadata, created_at, updated_at)
 			VALUES (
 				$1::uuid, $2::uuid, $3, $4::geofence_shape,
 				CASE WHEN $5::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($6::float8, $5::float8), 4326)::geography END,
 				$7,
-				CASE WHEN $13::text IS NULL THEN NULL ELSE ST_GeomFromGeoJSON($13)::geography END,
+				CASE WHEN $12::text IS NULL THEN NULL ELSE ST_GeomFromGeoJSON($12)::geography END,
 				true,
 				jsonb_build_object('description', $9::text, 'triggers', to_jsonb($10::text[]), 'enabled', $8::bool),
-				$11, $12
+				$11, clock_timestamp()
 			)
 			ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -311,33 +326,45 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) error {
 				radius_m = EXCLUDED.radius_m,
 				geom = EXCLUDED.geom,
 				active = true,
-				updated_at = EXCLUDED.updated_at,
+				updated_at = clock_timestamp(),
 				metadata = EXCLUDED.metadata
-		`, g.ID, g.OwnerID, g.Name, shape, lat, lon, radius, g.Enabled, g.Description, g.Triggers, g.CreatedAt, g.UpdatedAt, geojson)
-		return err
+			RETURNING updated_at
+		`, g.ID, g.OwnerID, g.Name, shape, lat, lon, radius, g.Enabled, g.Description, g.Triggers, g.CreatedAt, geojson).Scan(&updated)
 	})
+	return updated, err
 }
 
-func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) error {
+func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) (time.Time, error) {
 	if a.DB == nil && auth.TxFromContext(ctx) == nil {
-		return nil
+		return time.Now().UTC(), nil
 	}
-	return auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
-		_, err := q.Exec(ctx, `UPDATE geofences SET active = false, updated_at = now() WHERE id = $1::uuid`, id)
+	var updated time.Time
+	err := auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
+		err := q.QueryRow(ctx, `
+			UPDATE geofences
+			SET active = false, updated_at = clock_timestamp()
+			WHERE id = $1::uuid
+			RETURNING updated_at
+		`, id).Scan(&updated)
+		if errors.Is(err, pgx.ErrNoRows) {
+			updated = time.Now().UTC()
+			return nil
+		}
 		return err
 	})
+	return updated, err
 }
 
-// scheduleGeofenceMemory refreshes the process cache after the request
+// scheduleGeofenceMemory applies the request snapshot after the request
 // transaction commits and its connection is back in the pool. The cache lock
-// is not held while that transaction is open. active means the row still
-// exists; enabled lives in metadata so a disabled fence is not removed.
+// is not held while that transaction is open.
 func (a *API) scheduleGeofenceMemory(ctx context.Context, snapshot Geofence, remove bool) {
+	version := snapshot.UpdatedAt
 	apply := func(committed bool) {
 		if !committed {
 			return
 		}
-		a.refreshGeofenceCache(snapshot, remove)
+		a.applyGeofenceCache(snapshot, version, remove)
 	}
 	if auth.HasCommitHooks(ctx) {
 		auth.OnTxDone(ctx, apply)
@@ -346,110 +373,32 @@ func (a *API) scheduleGeofenceMemory(ctx context.Context, snapshot Geofence, rem
 	apply(true)
 }
 
-func (a *API) refreshGeofenceCache(snapshot Geofence, remove bool) {
-	if a.DB == nil {
-		geofenceCacheMu.Lock()
-		defer geofenceCacheMu.Unlock()
-		if remove {
-			a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
-			return
-		}
-		a.resources().PutGeofence(snapshot)
-		return
-	}
-	var loaded Geofence
-	var found bool
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		geofenceCacheMu.Lock()
-		loaded, found, err = a.loadCommittedGeofence(snapshot.OwnerID, snapshot.ID)
-		if err == nil {
-			if !found {
-				a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
-			} else {
-				a.resources().PutGeofence(loaded)
-			}
-			geofenceCacheMu.Unlock()
-			return
-		}
-		geofenceCacheMu.Unlock()
-		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
-	}
-	log.Printf("geofence cache refresh failed")
+// applyGeofenceCache installs snapshot when version is newer than the cached
+// version. An older snapshot is ignored. A delete stores a tombstone at
+// version so a later older snapshot cannot bring the fence back. version is
+// the row's updated_at from the committed statement (clock_timestamp()).
+func (a *API) applyGeofenceCache(snapshot Geofence, version time.Time, remove bool) {
 	geofenceCacheMu.Lock()
 	defer geofenceCacheMu.Unlock()
-	current, exists := a.resources().GetGeofence(snapshot.OwnerID, snapshot.ID)
-	if exists && current.UpdatedAt.After(snapshot.UpdatedAt) {
-		return
+	if a.fenceVersions == nil {
+		a.fenceVersions = map[string]time.Time{}
 	}
+	key := snapshot.OwnerID + "\x00" + snapshot.ID
+	if seen, ok := a.fenceVersions[key]; ok {
+		if version.Before(seen) {
+			return
+		}
+		if version.Equal(seen) && !remove {
+			return
+		}
+	}
+	a.fenceVersions[key] = version
 	if remove {
 		a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
 		return
 	}
+	snapshot.UpdatedAt = version
 	a.resources().PutGeofence(snapshot)
-}
-
-func (a *API) loadCommittedGeofence(ownerID, id string) (Geofence, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	var g Geofence
-	var found bool
-	err := auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
-		var lat, lon, radius *float64
-		var geojson *string
-		var triggersRaw []byte
-		var active bool
-		var enabled bool
-		err := q.QueryRow(ctx, `
-			SELECT name,
-			       COALESCE(metadata->>'description', ''),
-			       CASE WHEN center IS NULL THEN NULL ELSE ST_Y(center::geometry) END,
-			       CASE WHEN center IS NULL THEN NULL ELSE ST_X(center::geometry) END,
-			       radius_m,
-			       CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom::geometry) END,
-			       active,
-			       COALESCE((metadata->>'enabled')::boolean, true),
-			       created_at,
-			       updated_at,
-			       COALESCE(metadata->'triggers', '[]'::jsonb)
-			FROM geofences
-			WHERE id = $1::uuid
-		`, id).Scan(
-			&g.Name, &g.Description, &lat, &lon, &radius, &geojson, &active, &enabled, &g.CreatedAt, &g.UpdatedAt, &triggersRaw,
-		)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		g.ID = id
-		g.OwnerID = ownerID
-		g.Enabled = enabled
-		if lat != nil && lon != nil {
-			g.Center = &LatLng{Latitude: *lat, Longitude: *lon}
-		}
-		if radius != nil {
-			g.RadiusM = radius
-		}
-		if geojson != nil && *geojson != "" {
-			if jerr := json.Unmarshal([]byte(*geojson), &g.Geometry); jerr != nil {
-				return jerr
-			}
-		}
-		if len(triggersRaw) > 0 {
-			_ = json.Unmarshal(triggersRaw, &g.Triggers)
-		}
-		if len(g.Triggers) == 0 {
-			g.Triggers = []string{"enter", "exit"}
-		}
-		found = true
-		return nil
-	})
-	if err != nil {
-		return Geofence{}, false, err
-	}
-	return g, found, nil
 }
 
 func writePersistError(w http.ResponseWriter, err error) {
