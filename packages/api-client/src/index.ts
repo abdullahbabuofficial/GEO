@@ -27,14 +27,16 @@ export type ApiErrorCode =
   | 'http_error'
   | 'network_error';
 
-/** Wire error shape from OpenAPI `ApiError`. */
+/** Wire error shape from OpenAPI `ApiError` (or legacy string `{"error":"…"}`). */
 export interface ApiErrorBody {
-  error: {
-    code: ApiErrorCode | string;
-    message: string;
-    details?: Record<string, unknown>;
-    request_id?: string;
-  };
+  error:
+    | string
+    | {
+        code: ApiErrorCode | string;
+        message: string;
+        details?: Record<string, unknown>;
+        request_id?: string;
+      };
 }
 
 /**
@@ -152,6 +154,20 @@ export function isUnauthorizedError(err: unknown): boolean {
   return isApiClientError(err) && err.status === 401;
 }
 
+/** 401, or 403 step-up barrier from admin routes. */
+export function isAuthBarrierError(err: unknown): boolean {
+  if (!isApiClientError(err)) return false;
+  if (err.status === 401) return true;
+  if (err.status !== 403) return false;
+  if (err.code === 'step_up_required') return true;
+  const raw = err.body?.error;
+  if (typeof raw === 'string' && raw.includes('step_up')) return true;
+  if (raw && typeof raw === 'object' && (raw as { code?: string }).code === 'step_up_required') {
+    return true;
+  }
+  return /step_up/i.test(err.message);
+}
+
 export interface AuthSetupRequest {
   bootstrap_token: string;
   display_name: string;
@@ -170,15 +186,26 @@ export interface AuthLoginOptionsRequest {
   step_up?: boolean;
 }
 
+/**
+ * Normalized login begin — core-api returns the WebAuthn options object flat
+ * (with `ceremonyId`); older OpenAPI used a wrapper. Client normalizes both.
+ */
 export interface AuthLoginOptionsResponse {
   options: Record<string, unknown>;
+  ceremonyId: string;
+  /** @deprecated alias of ceremonyId for older callers */
   session_challenge_id: string;
 }
 
 export interface AuthLoginVerifyRequest {
-  session_challenge_id: string;
-  assertion: Record<string, unknown>;
+  ceremonyId: string;
+  credentialId?: string;
+  sessionId?: string;
+  /** Optional WebAuthn assertion payload (scaffold may omit). */
+  assertion?: Record<string, unknown>;
   step_up?: boolean;
+  /** @deprecated use ceremonyId */
+  session_challenge_id?: string;
 }
 
 export interface AuthRecoveryRequest {
@@ -525,7 +552,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
       let requestId: string | undefined;
       try {
         body = (await res.json()) as ApiErrorBody;
-        if (body?.error) {
+        if (typeof body?.error === 'string') {
+          code = body.error;
+          message = body.error;
+        } else if (body?.error && typeof body.error === 'object') {
           code = body.error.code ?? code;
           message = body.error.message ?? message;
           details = body.error.details;
@@ -553,20 +583,48 @@ export function createApiClient(options: ApiClientOptions = {}) {
           idempotent: true,
           csrf: true,
         }),
-      loginBegin: (body?: AuthLoginOptionsRequest) =>
-        request<AuthLoginOptionsResponse>('/api/v1/auth/login/options', {
+      loginBegin: async (body?: AuthLoginOptionsRequest) => {
+        const raw = await request<Record<string, unknown>>('/api/v1/auth/login/options', {
           method: 'POST',
           json: body ?? {},
           idempotent: true,
           csrf: true,
-        }),
-      loginFinish: (body: AuthLoginVerifyRequest) =>
-        request<AuthMeResponse>('/api/v1/auth/login/verify', {
-          method: 'POST',
-          json: body,
-          idempotent: true,
-          csrf: true,
-        }),
+        });
+        const wrapped = raw.options && typeof raw.options === 'object' ? (raw.options as Record<string, unknown>) : null;
+        const options = wrapped ?? raw;
+        const ceremonyId = String(
+          raw.ceremonyId ??
+            raw.session_challenge_id ??
+            options.ceremonyId ??
+            options.session_challenge_id ??
+            '',
+        );
+        return {
+          options,
+          ceremonyId,
+          session_challenge_id: ceremonyId,
+        } satisfies AuthLoginOptionsResponse;
+      },
+      loginFinish: (body: AuthLoginVerifyRequest) => {
+        const ceremonyId = body.ceremonyId || body.session_challenge_id || '';
+        const credentialId =
+          body.credentialId ||
+          (typeof body.assertion?.id === 'string' ? body.assertion.id : undefined) ||
+          'scaffold';
+        return request<{ sessionId: string; expiresAt: string; stepUp?: boolean }>(
+          '/api/v1/auth/login/verify',
+          {
+            method: 'POST',
+            json: {
+              ceremonyId,
+              credentialId,
+              ...(body.sessionId ? { sessionId: body.sessionId } : {}),
+            },
+            idempotent: true,
+            csrf: true,
+          },
+        );
+      },
       logout: () =>
         request<void>('/api/v1/auth/logout', {
           method: 'POST',

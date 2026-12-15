@@ -72,8 +72,9 @@ export function StepUpPage() {
       const assertion = await runWebAuthnOrScaffold(begin.options);
       setStatus('Verifying step-up…');
       return api.auth.loginFinish({
-        session_challenge_id: begin.session_challenge_id,
+        ceremonyId: begin.ceremonyId,
         assertion,
+        sessionId: me.session_id,
         step_up: true,
       });
     },
