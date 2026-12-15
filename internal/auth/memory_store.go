@@ -67,13 +67,24 @@ func (m *MemoryStore) CreateOwner(ctx context.Context, owner Owner) error {
 	return nil
 }
 
+func cloneOwner(o Owner) Owner {
+	cp := o
+	if o.Settings != nil {
+		cp.Settings = make(map[string]any, len(o.Settings))
+		for k, v := range o.Settings {
+			cp.Settings[k] = v
+		}
+	}
+	return cp
+}
+
 func (m *MemoryStore) GetOwner(ctx context.Context) (*Owner, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.owner == nil {
 		return nil, ErrNotFound
 	}
-	cp := *m.owner
+	cp := cloneOwner(*m.owner)
 	return &cp, nil
 }
 
@@ -83,7 +94,7 @@ func (m *MemoryStore) GetOwnerByID(ctx context.Context, id string) (*Owner, erro
 	if m.owner == nil || m.owner.ID != id {
 		return nil, ErrNotFound
 	}
-	cp := *m.owner
+	cp := cloneOwner(*m.owner)
 	return &cp, nil
 }
 
@@ -93,7 +104,7 @@ func (m *MemoryStore) UpdateOwner(ctx context.Context, owner Owner) error {
 	if m.owner == nil || m.owner.ID != owner.ID {
 		return ErrNotFound
 	}
-	cp := owner
+	cp := cloneOwner(owner)
 	m.owner = &cp
 	return nil
 }

@@ -93,12 +93,14 @@ func (a *API) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.Settings != nil {
-		if owner.Settings == nil {
-			owner.Settings = map[string]any{}
+		merged := make(map[string]any, len(owner.Settings)+len(body.Settings))
+		for k, v := range owner.Settings {
+			merged[k] = v
 		}
 		for k, v := range body.Settings {
-			owner.Settings[k] = v
+			merged[k] = v
 		}
+		owner.Settings = merged
 	}
 	owner.UpdatedAt = time.Now().UTC()
 	if err := a.Store.UpdateOwner(r.Context(), *owner); err != nil {

@@ -37,14 +37,27 @@ export async function ensurePmtilesProtocol(): Promise<boolean> {
  * registers, returns a vector style sourced from that pack. Otherwise falls
  * back to the OSM raster placeholder (or blank).
  */
+/** Resolve a pack URL against Vite `BASE_URL` when relative (e.g. `tiles/region.pmtiles`). */
+export function resolvePmtilesURL(raw?: string): string {
+  const env =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env
+      : undefined;
+  const configured = (raw ?? env?.VITE_PMTILES_URL ?? '').trim();
+  if (!configured) return '';
+  if (/^https?:\/\//i.test(configured) || configured.startsWith('pmtiles://')) {
+    return configured;
+  }
+  const base = (env?.BASE_URL || '/').replace(/\/?$/, '/');
+  // Absolute site path: keep as-is (owner must include /app when under nginx).
+  if (configured.startsWith('/')) return configured;
+  return `${base}${configured.replace(/^\.\//, '')}`;
+}
+
 export async function resolveBasemapStyle(
   opts: PmtilesBasemapOptions = {},
 ): Promise<StyleSpecification> {
-  const url =
-    opts.url ||
-    (typeof import.meta !== 'undefined' &&
-      (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_PMTILES_URL) ||
-    '';
+  const url = resolvePmtilesURL(opts.url);
 
   if (!url) {
     return opts.blankFallback ? BLANK_DARK_STYLE : DARK_BASEMAP_STYLE;
@@ -120,4 +133,4 @@ export async function resolveBasemapStyle(
  * committed; keep packs owner-hosted and out of git.
  */
 export const PMTILES_HOOK_NOTES =
-  'Set VITE_PMTILES_URL to a self-hosted OpenMapTiles .pmtiles pack; resolveBasemapStyle registers pmtiles:// automatically.';
+  'Set VITE_PMTILES_URL=/app/tiles/region.pmtiles (prod nginx) or a relative tiles/region.pmtiles (joined with Vite BASE_URL).';

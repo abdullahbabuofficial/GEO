@@ -40,8 +40,16 @@ export function SecurityPage() {
   });
 
   const revokeM = useMutation({
-    mutationFn: (id: string) => api.auth.revokeSession(id),
-    onSuccess: () => {
+    mutationFn: async (session: { id: string; current?: boolean }) => {
+      await api.auth.revokeSession(session.id);
+      return session;
+    },
+    onSuccess: (session) => {
+      if (session.current) {
+        toast.push({ title: 'Signed out', description: 'This session was revoked.', tone: 'success' });
+        window.location.assign('/');
+        return;
+      }
       void qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
       toast.push({ title: 'Session revoked', tone: 'success' });
     },
@@ -118,9 +126,9 @@ export function SecurityPage() {
                   variant="ghost"
                   size="sm"
                   disabled={revokeM.isPending}
-                  onClick={() => revokeM.mutate(s.id)}
+                  onClick={() => revokeM.mutate({ id: s.id, current: s.current })}
                 >
-                  Revoke
+                  {s.current ? 'Sign out' : 'Revoke'}
                 </Button>
               </li>
             ))}

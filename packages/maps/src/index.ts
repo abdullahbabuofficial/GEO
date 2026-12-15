@@ -13,5 +13,6 @@ export {
   PMTILES_HOOK_NOTES,
   ensurePmtilesProtocol,
   resolveBasemapStyle,
+  resolvePmtilesURL,
 } from './pmtiles';
 export type { PmtilesBasemapOptions } from './pmtiles';

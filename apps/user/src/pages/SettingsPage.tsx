@@ -82,7 +82,8 @@ export function SettingsPage() {
     },
   });
 
-  const derivedState = deriveViewState([meQ], false);
+  const signedOut = meQ.isSuccess && !me;
+  const derivedState = deriveViewState([meQ], signedOut);
 
   return (
     <DemoPage
@@ -95,7 +96,10 @@ export function SettingsPage() {
     >
       <form
         className="max-w-md space-y-4"
-        onSubmit={handleSubmit((values) => saveM.mutate(values))}
+        onSubmit={handleSubmit((values) => {
+          if (!me) return;
+          saveM.mutate(values);
+        })}
       >
         <label className="block text-sm">
           <span className="text-text-muted">Display name</span>
