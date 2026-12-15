@@ -139,8 +139,12 @@ export interface AuthSetupStatusResponse {
 
 export type AuthMeResult = AuthMeResponse | AuthSetupStatusResponse;
 
-export function isAuthMe(res: AuthMeResult): res is AuthMeResponse {
-  return typeof (res as AuthMeResponse).owner_id === 'string' && (res as AuthMeResponse).owner_id.length > 0;
+export function isAuthMe(res: AuthMeResult | undefined | null): res is AuthMeResponse {
+  return (
+    !!res &&
+    typeof (res as AuthMeResponse).owner_id === 'string' &&
+    (res as AuthMeResponse).owner_id.length > 0
+  );
 }
 
 /** True when unauthenticated `/auth/me` reports bootstrap already finished. */
