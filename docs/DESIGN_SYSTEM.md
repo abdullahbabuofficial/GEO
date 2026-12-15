@@ -47,14 +47,19 @@ CSS custom properties (dark default shown). Light theme remaps surfaces while ke
 
 ### Light theme
 
-| Token | Light value |
-|---|---|
-| `--geo-bg` | `#F1F5F9` |
-| `--geo-surface` | `#FFFFFF` |
-| `--geo-elevated` | `#E8EEF6` |
-| `--geo-text` | `#0F172A` |
-| `--geo-muted` | `#5B6B7C` |
-| Accents / status | Unchanged hex (verify contrast on light surfaces) |
+| Token | Light value | Verified pair |
+|---|---|---|
+| `--geo-bg` | `#F1F5F9` | Page |
+| `--geo-surface` | `#FFFFFF` | Panels. `#0F172A` on this surface is 17.85:1 |
+| `--geo-elevated` | `#E8EEF6` | Sheets. Accent on this surface is 5.08:1 |
+| `--geo-text` | `#0F172A` | 17.85:1 on `#FFFFFF` |
+| `--geo-muted` | `#475569` | 6.92:1 on `#F1F5F9`. Keep this muted hex. |
+| `--geo-accent` | `#0369A1` | 5.42:1 on `#F1F5F9`, 5.93:1 on `#FFFFFF`, 5.08:1 on `#E8EEF6` |
+| `--geo-on-accent` | `#F8FAFC` | 5.67:1 on `#0369A1`. Dark `--on-accent` stays `#080D18` (9.07:1 on `#38BDF8`). |
+| `--geo-accent-2` | `#0F766E` | 5.00:1 on `#F1F5F9`, 5.47:1 on `#FFFFFF` |
+| `--geo-success` | `#065F46` | 7.01:1 on `#F1F5F9`, 7.68:1 on `#FFFFFF` |
+| `--geo-warning` | `#92400E` | 6.47:1 on `#F1F5F9` |
+| `--geo-critical` | `#9F1239` | 7.32:1 on `#F1F5F9`, 8.02:1 on `#FFFFFF` |
 
 ### Theme modes
 
@@ -148,7 +153,7 @@ Special overlays (from SPEC): permission-denied, offline, stale-location, expire
 
 | Component | Notes |
 |---|---|
-| `Button` | Primary = accent; danger = critical; min height 44px |
+| `Button` | Primary fill is accent; label is on-accent (`#F8FAFC` on light `#0369A1`, `#080D18` on dark `#38BDF8`); danger = critical; min height 44px |
 | `IconButton` | 44×44 hit area |
 | `Input` / `Select` | Labeled; error text associated via `aria-describedby` |
 | `Banner` | Info / warning / critical |
