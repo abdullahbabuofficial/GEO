@@ -1410,28 +1410,43 @@ components:
 
     AuthLoginOptionsResponse:
       type: object
-      required: [options, session_challenge_id]
+      description: >
+        core-api returns the WebAuthn request options object flat (includes ceremonyId).
+        Clients may also accept a wrapped {options, ceremonyId} shape.
+      required: [ceremonyId, challenge]
       properties:
-        options:
-          type: object
-          additionalProperties: true
-        session_challenge_id:
+        ceremonyId:
           type: string
           format: uuid
+        challenge:
+          type: string
+        timeout:
+          type: integer
+        rpId:
+          type: string
+        allowCredentials:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        userVerification:
+          type: string
+        stepUp:
+          type: boolean
 
     AuthLoginVerifyRequest:
       type: object
-      required: [session_challenge_id, assertion]
+      required: [ceremonyId]
       properties:
-        session_challenge_id:
+        ceremonyId:
           type: string
           format: uuid
-        assertion:
-          type: object
-          additionalProperties: true
-        step_up:
-          type: boolean
-          default: false
+        credentialId:
+          type: string
+        sessionId:
+          type: string
+          format: uuid
+          description: Required for step-up; may be inferred from the session cookie.
 
     AuthRecoveryRequest:
       type: object

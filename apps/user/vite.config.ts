@@ -81,6 +81,6 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: ['maplibre-gl'],
+    include: ['maplibre-gl', 'pmtiles', 'terra-draw', 'terra-draw-maplibre-gl-adapter'],
   },
 });

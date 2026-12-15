@@ -167,7 +167,7 @@ func RequireStepUp(next http.Handler) http.Handler {
 		if err := auth.RequireStepUp(sess); err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"step_up_required"}`))
+			_, _ = w.Write([]byte(`{"error":{"code":"step_up_required","message":"Fresh FIDO2 step-up required"}}`))
 			return
 		}
 		next.ServeHTTP(w, r)

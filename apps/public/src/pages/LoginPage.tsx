@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { api, isApiClientError } from '@geo/api-client';
-import { APP_ROUTES, PUBLIC_ROUTES } from '@geo/config';
+import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
@@ -56,7 +56,6 @@ function bufferToBase64(buf: ArrayBuffer): string {
 }
 
 export function LoginPage() {
-  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -68,18 +67,13 @@ export function LoginPage() {
       const assertion = await runWebAuthnOrScaffold(begin.options);
       setStatus('Verifying…');
       return api.auth.loginFinish({
-        session_challenge_id: begin.session_challenge_id,
+        ceremonyId: begin.ceremonyId,
         assertion,
       });
     },
     onSuccess: () => {
       setStatus('Signed in');
-      // Prefer app shell when available via reverse proxy; fall back to recovery note.
-      try {
-        window.location.assign(APP_ROUTES.home);
-      } catch {
-        navigate(PUBLIC_ROUTES.home);
-      }
+      window.location.assign(resolveUserAppURL());
     },
     onError: (err) => {
       setStatus(null);

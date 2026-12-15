@@ -78,3 +78,60 @@ export function placeDetailPath(placeId: string): string {
 export function tripDetailPath(tripId: string): string {
   return `/app/trips/${encodeURIComponent(tripId)}`;
 }
+
+/**
+ * Absolute login URL for split Vite ports (5173 public / 5174 user / 5175 admin)
+ * or same-origin nginx (`/login`).
+ */
+export function resolvePublicLoginURL(): string {
+  if (typeof window === 'undefined') return PUBLIC_ROUTES.login;
+  const fromEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_PUBLIC_URL
+      : undefined;
+  if (fromEnv) {
+    return `${fromEnv.replace(/\/$/, '')}${PUBLIC_ROUTES.login}`;
+  }
+  const { protocol, hostname, port } = window.location;
+  if (port === '5174' || port === '5175') {
+    return `${protocol}//${hostname}:5173${PUBLIC_ROUTES.login}`;
+  }
+  return PUBLIC_ROUTES.login;
+}
+
+/** Absolute setup URL for split Vite ports or same-origin nginx. */
+export function resolvePublicSetupURL(): string {
+  if (typeof window === 'undefined') return PUBLIC_ROUTES.setup;
+  const fromEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_PUBLIC_URL
+      : undefined;
+  if (fromEnv) {
+    return `${fromEnv.replace(/\/$/, '')}${PUBLIC_ROUTES.setup}`;
+  }
+  const { protocol, hostname, port } = window.location;
+  if (port === '5174' || port === '5175') {
+    return `${protocol}//${hostname}:5173${PUBLIC_ROUTES.setup}`;
+  }
+  return PUBLIC_ROUTES.setup;
+}
+
+/**
+ * Absolute user PWA home for split Vite ports (5174) or same-origin nginx (`/app`).
+ */
+export function resolveUserAppURL(path: string = APP_ROUTES.home): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return normalized;
+  const fromEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_USER_URL
+      : undefined;
+  if (fromEnv) {
+    return `${fromEnv.replace(/\/$/, '')}${normalized}`;
+  }
+  const { protocol, hostname, port } = window.location;
+  if (port === '5173' || port === '5175') {
+    return `${protocol}//${hostname}:5174${normalized}`;
+  }
+  return normalized;
+}
