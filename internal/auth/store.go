@@ -20,6 +20,14 @@ var (
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrInvalidEnrollment = errors.New("invalid enrollment token")
 	ErrDBUnavailable     = errors.New("database unavailable")
+	// ErrConflict is a unique credential (or other) collision. HTTP maps it to 409.
+	ErrConflict = errors.New("conflict")
+	// ErrTooManyCeremonies is the in-process ceremony admission cap.
+	ErrTooManyCeremonies = errors.New("too many ceremonies")
+	// ErrRoleBypassesRLS means the runtime role is a superuser or has BYPASSRLS.
+	// Startup must exit. Serving 503 would leave liveness green while a later
+	// config change could connect with row level security bypassed.
+	ErrRoleBypassesRLS = errors.New("runtime role bypasses row level security")
 )
 
 // Store persists auth domain state. Implementations: MemoryStore and PostgresStore.
