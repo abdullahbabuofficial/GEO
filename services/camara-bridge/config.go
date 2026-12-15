@@ -24,8 +24,8 @@ type Config struct {
 func LoadConfig() Config {
 	ttlSec := envInt("CAMARA_DEDUP_TTL_SECONDS", 86400)
 	return Config{
-		Addr:            envOr("CAMARA_BRIDGE_ADDR", ":8082"),
-		Mode:            strings.ToLower(envOr("CAMARA_MODE", "simulator")),
+		Addr: envOr("CAMARA_BRIDGE_ADDR", ":8082"),
+		Mode: strings.ToLower(envOr("CAMARA_MODE", "simulator")),
 		// Never default to a hardcoded production secret. Empty → webhooks rejected (503).
 		WebhookSecret:   strings.TrimSpace(os.Getenv("CAMARA_WEBHOOK_SECRET")),
 		AdminToken:      strings.TrimSpace(os.Getenv("GEO_ADMIN_TOKEN")),

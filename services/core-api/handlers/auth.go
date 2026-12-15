@@ -23,14 +23,14 @@ func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 				theme = "system"
 			}
 			out := map[string]any{
-				"owner_id":        owner.ID,
-				"display_name":    owner.DisplayName,
-				"setup_completed": status.SetupCompleted,
-				"step_up_active":  auth.HasStepUp(sess),
+				"owner_id":         owner.ID,
+				"display_name":     owner.DisplayName,
+				"setup_completed":  status.SetupCompleted,
+				"step_up_active":   auth.HasStepUp(sess),
 				"theme_preference": theme,
-				"settings":        owner.Settings,
-				"session_id":      sess.ID,
-				"authenticated":   true,
+				"settings":         owner.Settings,
+				"session_id":       sess.ID,
+				"authenticated":    true,
 			}
 			if sess.StepUpExpiresAt != nil && auth.HasStepUp(sess) {
 				out["step_up_expires_at"] = sess.StepUpExpiresAt.UTC().Format(time.RFC3339)
