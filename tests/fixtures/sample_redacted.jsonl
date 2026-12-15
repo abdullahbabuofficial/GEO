@@ -1,0 +1,4 @@
+{"level":"info","msg":"live location updated","device_id":"dev-1","ttl_seconds":90}
+{"level":"info","msg":"geofence evaluated","geofence_id":"gf-1","result":"inside"}
+{"level":"warn","msg":"ingest rejected","reason":"invalid signature"}
+{"level":"info","msg":"session created","owner_id":"00000000-0000-4000-8000-000000000001"}

@@ -22,7 +22,7 @@ PATTERNS=(
 inputs=("$@")
 if [[ ${#inputs[@]} -eq 0 ]]; then
   # Default sample: bundled fixture that must stay clean + any *.log under logs/
-  sample="$ROOT/tests/fixtures/sample_redacted.log"
+  sample="$ROOT/tests/fixtures/sample_redacted.jsonl"
   if [[ -f "$sample" ]]; then
     inputs+=("$sample")
   fi
@@ -36,12 +36,12 @@ fi
 if [[ ${#inputs[@]} -eq 0 ]]; then
   echo "redaction_check: no inputs; writing and checking sample fixture"
   mkdir -p "$ROOT/tests/fixtures"
-  cat > "$ROOT/tests/fixtures/sample_redacted.log" <<'EOF'
+  cat > "$ROOT/tests/fixtures/sample_redacted.jsonl" <<'EOF'
 {"level":"info","msg":"live location updated","device_id":"dev-1","ttl_seconds":90}
 {"level":"info","msg":"geofence evaluated","geofence_id":"gf-1","result":"inside"}
 {"level":"warn","msg":"ingest rejected","reason":"invalid signature"}
 EOF
-  inputs+=("$ROOT/tests/fixtures/sample_redacted.log")
+  inputs+=("$ROOT/tests/fixtures/sample_redacted.jsonl")
 fi
 
 violations=0
