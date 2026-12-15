@@ -135,7 +135,7 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        <div className="sticky bottom-0 z-30 border-t border-border bg-surface/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur lg:hidden">
+        <div className="sticky bottom-0 z-30 border-t border-border bg-surface px-2 pb-[env(safe-area-inset-bottom)] pt-1 lg:hidden">
           <NavItems />
         </div>
       </div>

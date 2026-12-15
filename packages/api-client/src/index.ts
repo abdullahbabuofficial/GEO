@@ -4,6 +4,16 @@
  * Prefer credentials: 'include' for cookie sessions.
  */
 
+import type { DeviceEnrollConfirmRequest, DeviceEnrollStartResponse } from './enroll';
+
+export {
+  enrollmentConfirmBody,
+  mapEnrollmentStart,
+  type DeviceEnrollConfirmRequest,
+  type DeviceEnrollStartResponse,
+  type EnrollmentView,
+} from './enroll';
+
 export type Platform = 'android' | 'ios' | 'web' | 'simulator';
 export type DeviceStatus = 'pending' | 'active' | 'revoked';
 export type TripStatus = 'recording' | 'paused' | 'stopped';
@@ -232,19 +242,6 @@ export interface Device {
 export interface DeviceEnrollStartRequest {
   label: string;
   platform: Platform;
-}
-
-export interface DeviceEnrollStartResponse {
-  device: Device;
-  enrollment_id: string;
-  enrollment_code: string;
-  expires_at: string;
-}
-
-export interface DeviceEnrollConfirmRequest {
-  enrollment_id: string;
-  enrollment_code: string;
-  device_public_key: string;
 }
 
 export interface TrackingSessionStartRequest {
