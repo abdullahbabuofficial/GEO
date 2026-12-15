@@ -51,6 +51,71 @@ func TestLivePathVolatileAckAndRedisKey(t *testing.T) {
 	if snap.Lat != 51.5 || snap.DeviceID != "dev-1" {
 		t.Fatalf("snap=%+v", snap)
 	}
+	if pts := g.Trips.Points("any"); len(pts) != 0 {
+		t.Fatalf("live-only must not hit durable store: %d", len(pts))
+	}
+}
+
+func TestContractTelemetryPointFields(t *testing.T) {
+	g := testGateway(t)
+	ctx := context.Background()
+	ack := g.HandleTelemetry(ctx, TelemetryMessage{
+		Type:       "telemetry.point",
+		DeviceID:   "dev-1",
+		Latitude:   51.5,
+		Longitude:  -0.12,
+		RecordedAt: "2026-01-01T12:00:00Z",
+	})
+	if !ack.OK || ack.Mode != "volatile" {
+		t.Fatalf("ack=%+v", ack)
+	}
+	raw, ok, err := g.Live.Get(ctx, "dev-1")
+	if err != nil || !ok {
+		t.Fatalf("live get: ok=%v err=%v", ok, err)
+	}
+	var snap LiveSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Lat != 51.5 || snap.Lon != -0.12 || snap.ObservedAt != "2026-01-01T12:00:00Z" {
+		t.Fatalf("snap=%+v", snap)
+	}
+}
+
+func TestRejectZeroCoordEmptyPayload(t *testing.T) {
+	g := testGateway(t)
+	ack := g.HandleTelemetry(context.Background(), TelemetryMessage{
+		Type:     "telemetry.point",
+		DeviceID: "dev-1",
+	})
+	if ack.OK || ack.Error != "missing_coordinates" {
+		t.Fatalf("ack=%+v", ack)
+	}
+}
+
+func TestLegacyLatLonStillAccepted(t *testing.T) {
+	g := testGateway(t)
+	ctx := context.Background()
+	ack := g.HandleTelemetry(ctx, TelemetryMessage{
+		Type:     "location",
+		DeviceID: "dev-1",
+		Lat:      51.5,
+		Lon:      -0.12,
+	})
+	if !ack.OK || ack.Mode != "volatile" {
+		t.Fatalf("ack=%+v", ack)
+	}
+	raw, ok, err := g.Live.Get(ctx, "dev-1")
+	if err != nil || !ok {
+		t.Fatalf("live get: ok=%v err=%v", ok, err)
+	}
+	var snap LiveSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Lat != 51.5 || snap.DeviceID != "dev-1" {
+		t.Fatalf("snap=%+v", snap)
+	}
 	// No durable points when not recording.
 	if pts := g.Trips.Points("any"); len(pts) != 0 {
 		t.Fatalf("live-only must not hit durable store: %d", len(pts))

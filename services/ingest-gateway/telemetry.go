@@ -9,14 +9,21 @@ import (
 	"github.com/abdullahbabuofficial/GEO/internal/privacy"
 )
 
-// TelemetryMessage is the inbound device payload scaffold.
+// TelemetryMessage is the inbound device payload.
+// Accepts contract fields (latitude/longitude/recorded_at/telemetry.point)
+// and legacy lat/lon/observed_at/location aliases.
 type TelemetryMessage struct {
-	Type       string   `json:"type"` // "location" | "stop" | "revoke" | "ping"
+	Type       string   `json:"type"` // "telemetry.point" | "location" | "stop" | "revoke" | "ping"
 	DeviceID   string   `json:"device_id"`
+	DeviceID2  string   `json:"deviceId,omitempty"`
 	Lat        float64  `json:"lat"`
 	Lon        float64  `json:"lon"`
+	Latitude   float64  `json:"latitude"`
+	Longitude  float64  `json:"longitude"`
 	AccuracyM  *float64 `json:"accuracy_m,omitempty"`
+	AccuracyM2 *float64 `json:"accuracyMeters,omitempty"`
 	ObservedAt string   `json:"observed_at,omitempty"`
+	RecordedAt string   `json:"recorded_at,omitempty"`
 	Mocked     *bool    `json:"mocked,omitempty"`
 }
 
@@ -54,8 +61,9 @@ type Gateway struct {
 // Live points go only to Redis (volatile ACK). Recorded points ACK after durable store.
 // stop/revoke clears Redis immediately.
 func (g *Gateway) HandleTelemetry(ctx context.Context, msg TelemetryMessage) AckMessage {
+	msg = normalizeTelemetry(msg)
 	switch msg.Type {
-	case "", "location":
+	case "", "location", "telemetry.point":
 		return g.handleLocation(ctx, msg)
 	case "stop", "revoke":
 		return g.handleClear(ctx, msg.DeviceID, msg.Type)
@@ -66,9 +74,31 @@ func (g *Gateway) HandleTelemetry(ctx context.Context, msg TelemetryMessage) Ack
 	}
 }
 
+func normalizeTelemetry(msg TelemetryMessage) TelemetryMessage {
+	if msg.DeviceID == "" {
+		msg.DeviceID = msg.DeviceID2
+	}
+	if msg.Lat == 0 && msg.Latitude != 0 {
+		msg.Lat = msg.Latitude
+	}
+	if msg.Lon == 0 && msg.Longitude != 0 {
+		msg.Lon = msg.Longitude
+	}
+	if msg.AccuracyM == nil && msg.AccuracyM2 != nil {
+		msg.AccuracyM = msg.AccuracyM2
+	}
+	if msg.ObservedAt == "" {
+		msg.ObservedAt = msg.RecordedAt
+	}
+	return msg
+}
+
 func (g *Gateway) handleLocation(ctx context.Context, msg TelemetryMessage) AckMessage {
 	if msg.DeviceID == "" {
 		return AckMessage{OK: false, Error: "missing_device_id"}
+	}
+	if msg.Lat == 0 && msg.Lon == 0 && msg.Latitude == 0 && msg.Longitude == 0 {
+		return AckMessage{OK: false, Error: "missing_coordinates"}
 	}
 	ttl := privacy.ClampLiveTTL(g.LiveTTL)
 	now := time.Now().UTC()
