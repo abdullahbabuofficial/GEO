@@ -192,9 +192,28 @@ The 21 skips are viewport filters only:
 - Focus rings, 6 skips (2 tests × those widths).
 - Light contrast, 9 skips (3 tests × those widths).
 
+## GitHub Actions on `efb573e`
+
+Head `efb573e97816c87c6092e146cd8da2ddd5dc61d0`.
+
+| Check | Conclusion |
+|---|---|
+| web-verify | success |
+| test-go | success |
+| lint-go | success |
+| playwright | success |
+| contracts | success |
+| migrate | success |
+| security | success |
+| ios-compile | success |
+| Cursor Bugbot | neutral (review finished, 2 notes, not a failed check) |
+| GitGuardian Security Checks | success |
+
+Preview-only CI sets `GEO_E2E_LIVE=1` and has no Postgres. Global setup writes an empty session file unless `GEO_E2E_ADMIN_URL` and `GEO_OWNER_BOOTSTRAP_TOKEN` are both set.
+
 ## Verdict
 
-**GO to merge this PR into `develop`** once GitHub Actions on the merge commit is green. The #55 overlap is recorded above, and the re-gate passed locally.
+**GO to merge this PR into `develop`.** Actions on `efb573e` succeeded. Bugbot's conclusion is neutral, not a failure. It left two notes: a revoke error after a resolved session can still be written as 500, and an empty map that stays mounted may not fly to the first remote fix.
 
 **NO-GO for a production release** until a Compose soak has run. Docker is not available in this environment.
 
