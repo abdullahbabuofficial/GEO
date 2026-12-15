@@ -25,6 +25,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier.modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,12 +48,17 @@ fun TrackingScreen(
     val credentials by credentialStore.credentials.collectAsState()
     val context = LocalContext.current
 
+    // Resume the intended action after permission grant (live vs recording vs resume).
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val fine = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val action = pendingAction
+        pendingAction = null
         if (fine) {
-            trackingController.startLive()
+            action?.invoke()
         }
     }
 
@@ -60,6 +68,7 @@ fun TrackingScreen(
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
         if (!fineGranted) {
+            pendingAction = start
             val needed = buildList {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)

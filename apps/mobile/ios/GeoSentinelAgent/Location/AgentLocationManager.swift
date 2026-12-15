@@ -44,6 +44,8 @@ public final class AgentLocationManager: NSObject, ObservableObject {
         manager.startUpdatingLocation()
 
         return AsyncStream { continuation in
+            // Finish any previous stream before replacing to avoid leaking consumers.
+            self.continuation?.finish()
             self.continuation = continuation
             continuation.onTermination = { [weak self] _ in
                 Task { @MainActor in
