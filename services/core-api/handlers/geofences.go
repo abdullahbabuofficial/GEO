@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,9 +23,11 @@ const (
 	// geofenceTombstoneTTL is how long a delete blocks an older snapshot.
 	// It is longer than a request transaction, then the tombstone can be dropped.
 	geofenceTombstoneTTL = 5 * time.Minute
-	// geofenceVersionCap bounds the version map. Only tombstones are pruned to meet it.
-	geofenceVersionCap = 4096
 )
+
+// geofenceVersionCap is the size at which expired tombstones are the only
+// extra cleanup. Unexpired tombstones are never dropped to meet it.
+var geofenceVersionCap = 4096
 
 var (
 	geofenceCacheMu    sync.Mutex
@@ -75,6 +76,10 @@ func (a *API) ListGeofences(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if err := a.ensureOwnerGeofences(r.Context(), sess.OwnerID); err != nil {
+		writePersistError(w, err)
+		return
+	}
 	list := a.resources().ListGeofences(sess.OwnerID)
 	writeJSON(w, http.StatusOK, map[string]any{"geofences": list})
 }
@@ -119,6 +124,10 @@ func (a *API) GetGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if err := a.ensureOwnerGeofences(r.Context(), sess.OwnerID); err != nil {
+		writePersistError(w, err)
+		return
+	}
 	g, ok := a.resources().GetGeofence(sess.OwnerID, id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
@@ -137,6 +146,10 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if err := a.ensureOwnerGeofences(r.Context(), sess.OwnerID); err != nil {
+		writePersistError(w, err)
+		return
+	}
 	g, ok := a.resources().GetGeofence(sess.OwnerID, id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
@@ -189,6 +202,12 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 	}
 	g.UpdatedAt = time.Now().UTC()
 	version, err := a.persistGeofence(r.Context(), g)
+	if errors.Is(err, auth.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]any{"code": "not_found", "message": "geofence not found"},
+		})
+		return
+	}
 	if err != nil {
 		log.Printf("geofence persist failed")
 		writePersistError(w, err)
@@ -207,6 +226,10 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if err := a.ensureOwnerGeofences(r.Context(), sess.OwnerID); err != nil {
+		writePersistError(w, err)
+		return
+	}
 	g, ok := a.resources().GetGeofence(sess.OwnerID, id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
@@ -322,7 +345,7 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) (int64, error) {
 	}
 	var version int64
 	err := auth.ExecInOwnerTx(ctx, a.DB, g.OwnerID, func(ctx context.Context, q auth.Querier) error {
-		return q.QueryRow(ctx, `
+		err := q.QueryRow(ctx, `
 			INSERT INTO geofences (
 				id, owner_id, name, shape, center, radius_m, geom, active, metadata, created_at, updated_at, cache_version
 			)
@@ -345,10 +368,78 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) (int64, error) {
 				updated_at = clock_timestamp(),
 				cache_version = nextval('geofence_cache_version_seq'),
 				metadata = EXCLUDED.metadata
+			WHERE geofences.active
 			RETURNING cache_version
 		`, g.ID, g.OwnerID, g.Name, shape, lat, lon, radius, g.Enabled, g.Description, g.Triggers, g.CreatedAt, geojson).Scan(&version)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return auth.ErrNotFound
+		}
+		return err
 	})
 	return version, err
+}
+
+// ensureOwnerGeofences copies active Postgres rows into the process cache.
+// A newer tombstone is left in place, so a restart can see committed fences
+// without undoing a delete from this process.
+func (a *API) ensureOwnerGeofences(ctx context.Context, ownerID string) error {
+	if a.DB == nil && auth.TxFromContext(ctx) == nil {
+		return nil
+	}
+	var loaded []Geofence
+	err := auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
+		rows, err := q.Query(ctx, `
+			SELECT id::text, name,
+			       COALESCE(metadata->>'description', ''),
+			       CASE WHEN center IS NULL THEN NULL ELSE ST_Y(center::geometry) END,
+			       CASE WHEN center IS NULL THEN NULL ELSE ST_X(center::geometry) END,
+			       radius_m,
+			       CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom::geometry) END,
+			       COALESCE((metadata->>'enabled')::boolean, true),
+			       created_at, updated_at, cache_version,
+			       COALESCE(metadata->'triggers', '[]'::jsonb)
+			FROM geofences
+			WHERE active
+		`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g Geofence
+			var lat, lon, radius *float64
+			var geojson *string
+			var triggersRaw []byte
+			if err := rows.Scan(
+				&g.ID, &g.Name, &g.Description, &lat, &lon, &radius, &geojson,
+				&g.Enabled, &g.CreatedAt, &g.UpdatedAt, &g.cacheVersion, &triggersRaw,
+			); err != nil {
+				return err
+			}
+			g.OwnerID = ownerID
+			if lat != nil && lon != nil {
+				g.Center = &LatLng{Latitude: *lat, Longitude: *lon}
+			}
+			g.RadiusM = radius
+			if geojson != nil && *geojson != "" {
+				if err := json.Unmarshal([]byte(*geojson), &g.Geometry); err != nil {
+					return err
+				}
+			}
+			if len(triggersRaw) > 0 {
+				_ = json.Unmarshal(triggersRaw, &g.Triggers)
+			}
+			loaded = append(loaded, g)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return err
+	}
+	for _, g := range loaded {
+		a.applyGeofenceCache(g, g.cacheVersion, false)
+	}
+	return nil
 }
 
 func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) (int64, error) {
@@ -436,23 +527,8 @@ func (a *API) pruneFenceVersions(now time.Time) {
 	if len(a.fenceVersions) <= geofenceVersionCap {
 		return
 	}
-	type aged struct {
-		key     string
-		expires time.Time
-	}
-	var tombs []aged
-	for key, mark := range a.fenceVersions {
-		if mark.tombstone {
-			tombs = append(tombs, aged{key: key, expires: mark.expires})
-		}
-	}
-	sort.Slice(tombs, func(i, j int) bool { return tombs[i].expires.Before(tombs[j].expires) })
-	for _, tomb := range tombs {
-		if len(a.fenceVersions) <= geofenceVersionCap {
-			return
-		}
-		delete(a.fenceVersions, tomb.key)
-	}
+	// Unexpired tombstones stay. Dropping one would let an older snapshot
+	// put the deleted fence back. Live marks are never removed.
 }
 
 func writePersistError(w http.ResponseWriter, err error) {

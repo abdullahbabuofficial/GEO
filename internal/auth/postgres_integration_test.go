@@ -479,6 +479,9 @@ func TestOpenStoreRejectsSuperuserAndAcceptsAppRole(t *testing.T) {
 }
 
 func TestZZZMigrationDownThenUp(t *testing.T) {
+	if os.Getenv("GEO_TEST_DATABASE_URL") != "" {
+		t.Skip("destructive migrations are not run against a shared database")
+	}
 	ctx := context.Background()
 	// `down` reverts only the latest migration. 014 drops the version default,
 	// 013 drops the column, 012 resets row_security, and 011 drops geo_app.
@@ -532,6 +535,9 @@ func TestZZZMigrationDownThenUp(t *testing.T) {
 }
 
 func TestZZZGeofenceCacheVersionDown014Then013ThenUp(t *testing.T) {
+	if os.Getenv("GEO_TEST_DATABASE_URL") != "" {
+		t.Skip("destructive migrations are not run against a shared database")
+	}
 	ctx := context.Background()
 	if err := runMigrate(ctx, "down"); err != nil {
 		t.Fatal(err)

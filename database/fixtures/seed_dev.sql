@@ -6,14 +6,17 @@
 
 SET app.current_owner_id = '00000000-0000-4000-8000-000000000001';
 
-INSERT INTO owners (id, display_name, email, bootstrap_used)
+INSERT INTO owners (id, display_name, email, bootstrap_used, bootstrap_completed_at)
 VALUES (
   '00000000-0000-4000-8000-000000000001',
   'Dev Owner',
   'dev-owner@example.local',
-  TRUE
+  TRUE,
+  now()
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET
+  bootstrap_used = TRUE,
+  bootstrap_completed_at = COALESCE(owners.bootstrap_completed_at, EXCLUDED.bootstrap_completed_at);
 
 INSERT INTO devices (
   id, owner_id, name, platform, enrollment_state, public_key, public_key_alg, enrolled_at

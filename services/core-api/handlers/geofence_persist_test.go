@@ -13,6 +13,23 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func TestFreshTombstoneSurvivesVersionCap(t *testing.T) {
+	api := &API{Resources: NewResourceStore()}
+	prev := geofenceVersionCap
+	geofenceVersionCap = 1
+	t.Cleanup(func() { geofenceVersionCap = prev })
+
+	api.applyGeofenceCache(Geofence{ID: "gone", OwnerID: "o", Name: "gone"}, 5, true)
+	api.applyGeofenceCache(Geofence{ID: "live", OwnerID: "o", Name: "live", Enabled: true}, 1, false)
+	if _, ok := api.fenceVersions["o\x00gone"]; !ok {
+		t.Fatal("cap dropped an unexpired tombstone")
+	}
+	api.applyGeofenceCache(Geofence{ID: "gone", OwnerID: "o", Name: "gone", Enabled: true}, 4, false)
+	if _, ok := api.resources().GetGeofence("o", "gone"); ok {
+		t.Fatal("older snapshot resurrected a deleted fence after the cap check")
+	}
+}
+
 func TestGeofenceTombstoneExpiresButHoldsWithinTTL(t *testing.T) {
 	api := &API{Resources: NewResourceStore()}
 	now := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
