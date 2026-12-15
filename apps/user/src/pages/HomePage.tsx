@@ -25,12 +25,66 @@ export function HomePage() {
     devices.length === 0 && alerts.length === 0 && (devicesQ.isSuccess || alertsQ.isSuccess),
   );
 
+  const emptyContent = (
+    <section
+      aria-label="Get started"
+      className="w-full space-y-6 rounded-geo border border-dashed border-border bg-surface/80 p-6 lg:p-8"
+    >
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold text-text">No devices enrolled</h2>
+        <p className="max-w-2xl text-sm text-text-muted">
+          Confirm enrollment on a tracking device to begin monitoring. Live positions remain
+          volatile (Redis TTL ≤ 90s) unless you explicitly start recording a trip.
+        </p>
+      </div>
+
+      <div className="grid w-full gap-4 md:grid-cols-3">
+        <div className="flex flex-col justify-between gap-4 rounded-geo border border-border bg-surface-elevated/60 p-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-text">Enroll a device</p>
+            <p className="text-xs text-text-muted">
+              Generate an expiring QR code and token to authorize your phone or browser.
+            </p>
+          </div>
+          <Button asChild className="min-h-11 w-full">
+            <Link to={APP_ROUTES.enroll}>Enroll device</Link>
+          </Button>
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 rounded-geo border border-border bg-surface-elevated/60 p-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-text">Live map</p>
+            <p className="text-xs text-text-muted">
+              Review foreground tracking controls, accuracy rings, and geofence boundaries.
+            </p>
+          </div>
+          <Button asChild variant="secondary" className="min-h-11 w-full">
+            <Link to={APP_ROUTES.map}>Open live map</Link>
+          </Button>
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 rounded-geo border border-border bg-surface-elevated/60 p-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-text">Privacy consents</p>
+            <p className="text-xs text-text-muted">
+              Manage explicit permissions for live tracking, trip recording, and carrier evidence.
+            </p>
+          </div>
+          <Button asChild variant="secondary" className="min-h-11 w-full">
+            <Link to={APP_ROUTES.privacy}>Privacy settings</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <DemoPage
       title="Home"
       description="Live posture for enrolled devices. Coordinates remain volatile unless you start a trip."
       emptyTitle="No devices enrolled"
       emptyDescription="Confirm enrollment on a tracking device to begin monitoring."
+      emptyContent={emptyContent}
       derivedState={derivedState}
       onRetry={() => {
         void devicesQ.refetch();

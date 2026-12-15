@@ -88,6 +88,83 @@ func TestRetentionExpired(t *testing.T) {
 	}
 }
 
+func TestRedactString_ComprehensivePatterns(t *testing.T) {
+	cases := []struct {
+		name      string
+		input     string
+		mustHide  []string
+		mustKeep  []string
+		wantToken string
+	}{
+		{
+			name:      "kv_full_names",
+			input:     `msg latitude=51.5074 longitude=-0.1278 device_id=dev-42`,
+			mustHide:  []string{"51.5074", "-0.1278"},
+			mustKeep:  []string{"device_id=dev-42", "latitude=[REDACTED]", "longitude=[REDACTED]"},
+			wantToken: "[REDACTED]",
+		},
+		{
+			name:      "kv_short_names_and_query",
+			input:     `/live?lat=37.7749&lon=-122.4194&flat=12`,
+			mustHide:  []string{"37.7749", "-122.4194"},
+			mustKeep:  []string{"flat=12", "lat=[REDACTED]", "lon=[REDACTED]"},
+			wantToken: "[REDACTED]",
+		},
+		{
+			name:      "json_coordinates",
+			input:     `{"device_id":"dev-1","latitude": 1.23, "longitude": -4.56, "coordinates": [-4.56, 1.23]}`,
+			mustHide:  []string{"1.23", "-4.56"},
+			mustKeep:  []string{`"device_id":"dev-1"`, `"latitude": [REDACTED]`, `"longitude": [REDACTED]`},
+			wantToken: "[REDACTED]",
+		},
+		{
+			name:      "msisdn_and_formatted_phone",
+			input:     `msisdn=+447700900123 phone=+1-415-555-0199 status=ok`,
+			mustHide:  []string{"447700900123", "415-555-0199"},
+			mustKeep:  []string{"status=ok", "msisdn=[REDACTED]", "phone=[REDACTED]"},
+			wantToken: "[REDACTED]",
+		},
+		{
+			name:      "standalone_and_header_bearer",
+			input:     `Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig Authorization: Bearer another-secret-123`,
+			mustHide:  []string{"eyJhbGciOiJIUzI1NiJ9", "another-secret-123"},
+			mustKeep:  []string{"Bearer [REDACTED]"},
+			wantToken: "[REDACTED]",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := RedactString(tc.input)
+			for _, h := range tc.mustHide {
+				if strings.Contains(out, h) {
+					t.Fatalf("leaked %q in %q", h, out)
+				}
+			}
+			for _, k := range tc.mustKeep {
+				if !strings.Contains(out, k) {
+					t.Fatalf("expected %q in %q", k, out)
+				}
+			}
+			if !strings.Contains(out, tc.wantToken) {
+				t.Fatalf("expected %q in %q", tc.wantToken, out)
+			}
+		})
+	}
+}
+
+func TestRetentionDefaults(t *testing.T) {
+	if LiveLocationMaxTTL != 90*time.Second {
+		t.Fatalf("LiveLocationMaxTTL = %v, want 90s", LiveLocationMaxTTL)
+	}
+	if TripPointMinRetention != 7*24*time.Hour {
+		t.Fatalf("TripPointMinRetention = %v, want 7d", TripPointMinRetention)
+	}
+	if AuditLogMinRetention != 90*24*time.Hour {
+		t.Fatalf("AuditLogMinRetention = %v, want 90d", AuditLogMinRetention)
+	}
+}
+
 func TestCacheControlConstants(t *testing.T) {
 	if CacheControlNoStore != "no-store" {
 		t.Fatal(CacheControlNoStore)

@@ -11,18 +11,9 @@ import (
 func TestRevokeDevice(t *testing.T) {
 	ctx := context.Background()
 	store := auth.NewMemoryStore()
-	svc := &auth.Service{
-		Store:          store,
-		BootstrapToken: "tok",
-		SessionTTL:     auth.DefaultSessionTTL(),
-		StepUpTTL:      auth.DefaultStepUpTTL(),
-		CeremonyTTL:    auth.DefaultCeremonyTTL(),
-	}
-	boot, err := svc.Bootstrap(ctx, auth.SetupRequest{
-		BootstrapToken: "tok",
-		DisplayName:    "Owner",
-	})
-	require.NoError(t, err)
+	svc := newTestService(t, store)
+	authenticator := auth.NewTestAuthenticator(t, "localhost", "http://localhost:5173")
+	boot := bootstrapWithAuthenticator(t, svc, authenticator)
 
 	enroll, err := svc.StartEnrollment(ctx, boot.OwnerID, auth.EnrollStartRequest{
 		Label:    "Phone",
@@ -38,17 +29,52 @@ func TestRevokeDevice(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, auth.DeviceActive, res.Device.Status)
-	require.NotEmpty(t, res.Device.DevicePublicKey)
+	require.Equal(t, []byte("device-pub"), res.Device.DevicePublicKey)
 	require.Equal(t, enroll.DeviceID, res.DeviceID)
 	require.NotEmpty(t, res.DeviceToken)
-	require.NotEmpty(t, res.Device.DeviceTokenHash)
+	require.Equal(t, res.DeviceToken, res.IngestSecret)
+	require.Len(t, res.Device.IngestSecret, 32)
+	require.Equal(t, auth.HashToken(res.DeviceToken), res.Device.DeviceTokenHash)
 
 	revoked, err := svc.RevokeDevice(ctx, boot.OwnerID, enroll.DeviceID)
 	require.NoError(t, err)
 	require.Equal(t, auth.DeviceRevoked, revoked.Status)
 	require.NotNil(t, revoked.RevokedAt)
+	require.Empty(t, revoked.IngestSecret)
+	require.Empty(t, revoked.DeviceTokenHash)
 
 	got, err := svc.GetDevice(ctx, boot.OwnerID, enroll.DeviceID)
 	require.NoError(t, err)
 	require.Equal(t, auth.DeviceRevoked, got.Status)
+	require.Empty(t, got.IngestSecret)
+}
+
+func TestConfirmEnrollmentDoesNotInventPublicKey(t *testing.T) {
+	ctx := context.Background()
+	store := auth.NewMemoryStore()
+	svc := newTestService(t, store)
+	authenticator := auth.NewTestAuthenticator(t, "localhost", "http://localhost:5173")
+	boot := bootstrapWithAuthenticator(t, svc, authenticator)
+
+	// Invalid base64 device_public_key must be rejected.
+	enroll1, err := svc.StartEnrollment(ctx, boot.OwnerID, auth.EnrollStartRequest{
+		Label:    "Phone1",
+		Platform: "android",
+	})
+	require.NoError(t, err)
+	_, err = svc.ConfirmEnrollment(ctx, auth.EnrollConfirmRequest{
+		EnrollmentToken: enroll1.EnrollmentToken,
+		DevicePublicKey: "!!!not-valid-base64!!!",
+	})
+	require.ErrorIs(t, err, auth.ErrInvalidEnrollment)
+
+	// Empty device_public_key must stay empty (not invented randomly), while IngestSecret is still issued.
+	res, err := svc.ConfirmEnrollment(ctx, auth.EnrollConfirmRequest{
+		EnrollmentToken: enroll1.EnrollmentToken,
+		DevicePublicKey: "",
+	})
+	require.NoError(t, err)
+	require.Empty(t, res.Device.DevicePublicKey)
+	require.Len(t, res.Device.IngestSecret, 32)
+	require.NotEmpty(t, res.DeviceToken)
 }

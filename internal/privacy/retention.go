@@ -10,11 +10,11 @@ const (
 	// SessionDefaultTTL is the default owner session lifetime.
 	SessionDefaultTTL = time.Hour
 
-	// TripPointMinRetention is the minimum retention for explicitly recorded trip points.
-	TripPointMinRetention = 30 * 24 * time.Hour
+	// TripPointMinRetention is the default retention for explicitly recorded trip points (7 days).
+	TripPointMinRetention = 7 * 24 * time.Hour
 
-	// AuditLogMinRetention is the minimum retention for security audit events.
-	AuditLogMinRetention = 365 * 24 * time.Hour
+	// AuditLogMinRetention is the default retention for security audit events (90 days).
+	AuditLogMinRetention = 90 * 24 * time.Hour
 
 	// CarrierEvidenceMinRetention covers CAMARA verification evidence linked to trust scores.
 	CarrierEvidenceMinRetention = 90 * 24 * time.Hour

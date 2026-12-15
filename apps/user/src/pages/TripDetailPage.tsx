@@ -1,15 +1,22 @@
+import { useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, deriveViewState } from '@geo/api-client';
-import { LazyMapView, addMarker, type Map, type MapViewHandle } from '@geo/maps';
+import { LazyMapView, type Map, type MapViewHandle } from '@geo/maps/view';
+import { addMarker } from '@geo/maps/markers';
 import { APP_ROUTES } from '@geo/config';
 import { Button } from '@geo/ui';
-import { useEffect, useRef } from 'react';
 import { DemoPage } from '../components/DemoPage';
+
+function readRouteAccentColor(): string {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return '';
+  return getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim();
+}
 
 function paintRoute(map: Map, points: { longitude: number; latitude: number }[]) {
   if (points.length === 0) return;
   const sourceId = 'trip-route';
+  const routeColor = readRouteAccentColor() || 'currentColor';
   const data = {
     type: 'Feature' as const,
     properties: {},
@@ -27,10 +34,10 @@ function paintRoute(map: Map, points: { longitude: number; latitude: number }[])
       id: 'trip-route-line',
       type: 'line',
       source: sourceId,
-      paint: { 'line-color': '#14B8A6', 'line-width': 3 },
+      paint: { 'line-color': routeColor, 'line-width': 3 },
     });
     const first = points[0];
-    addMarker(map, [first.longitude, first.latitude], { color: '#14B8A6' });
+    addMarker(map, [first.longitude, first.latitude], { color: routeColor });
   }
   const bounds = points.reduce(
     (b, p) => {
@@ -83,10 +90,7 @@ export function TripDetailPage() {
 
   const trip = tripQ.data;
   const points = pointsQ.data?.points ?? [];
-  const derivedState = deriveViewState(
-    [tripQ, pointsQ],
-    tripQ.isSuccess && !trip,
-  );
+  const derivedState = deriveViewState([tripQ, pointsQ], tripQ.isSuccess && !trip);
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();

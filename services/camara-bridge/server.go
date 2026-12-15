@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
@@ -8,16 +9,21 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/abdullahbabuofficial/GEO/internal/observability"
 )
 
 // Server is the CAMARA bridge HTTP surface.
 type Server struct {
-	cfg      Config
-	log      *slog.Logger
-	provider Provider
-	deduper  EventDeduper
-	evidence ConfidenceEvidenceSink
-	life     *SubscriptionLifecycle
+	cfg            Config
+	log            *slog.Logger
+	provider       Provider
+	deduper        EventDeduper
+	evidence       ConfidenceEvidenceSink
+	life           *SubscriptionLifecycle
+	metrics        *observability.Metrics
+	ConsentChecker func(ctx context.Context, ownerID string) (bool, error)
+	ReadyCheck     func(ctx context.Context) error
 }
 
 func NewServer(
@@ -28,9 +34,17 @@ func NewServer(
 	evidence ConfidenceEvidenceSink,
 	life *SubscriptionLifecycle,
 ) *Server {
+	if log == nil {
+		log = observability.NewLogger("camara-bridge")
+	}
 	return &Server{
-		cfg: cfg, log: log, provider: provider,
-		deduper: deduper, evidence: evidence, life: life,
+		cfg:      cfg,
+		log:      log,
+		provider: provider,
+		deduper:  deduper,
+		evidence: evidence,
+		life:     life,
+		metrics:  observability.NewMetrics("camara-bridge"),
 	}
 }
 
@@ -38,6 +52,10 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /readyz", s.handleReadyz)
+	if s.metrics != nil {
+		mux.Handle("GET /metrics", s.metrics.Handler())
+	}
 
 	// Carrier webhook — Geofencing Subscriptions 0.6.0 CloudEvents.
 	mux.HandleFunc("POST /webhooks/camara", s.handleCamaraWebhook)
@@ -50,7 +68,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/verify-location", s.withAdmin(s.handleVerifyLocation))
 	mux.HandleFunc("POST /v1/sim-swap/check", s.withAdmin(s.handleSimSwap))
 
-	return recoverMiddleware(mux)
+	h := recoverMiddleware(mux)
+	if s.metrics != nil {
+		h = s.metrics.Middleware(h)
+	}
+	return h
 }
 
 func (s *Server) withAdmin(next http.HandlerFunc) http.HandlerFunc {
@@ -107,6 +129,23 @@ func recoverMiddleware(next http.Handler) http.Handler {
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
+		"mode":   s.provider.Mode(),
+	})
+}
+
+func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if s.ReadyCheck != nil {
+		if err := s.ReadyCheck(r.Context()); err != nil {
+			s.log.Warn("readyz dependency check failed", "err", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"status": "not_ready",
+				"error":  "dependency_unavailable",
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ready",
 		"mode":   s.provider.Mode(),
 	})
 }

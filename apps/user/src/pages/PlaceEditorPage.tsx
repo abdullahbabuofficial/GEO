@@ -3,12 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, circleToPolygon, isApiClientError } from '@geo/api-client';
 import { APP_ROUTES, placeDetailPath } from '@geo/config';
-import {
-  GeofenceDraw,
-  LazyMapView,
-  type Map,
-  type MapViewHandle,
-} from '@geo/maps';
+import { LazyMapView, type Map, type MapViewHandle } from '@geo/maps/view';
+import { GeofenceDraw } from '@geo/maps/draw';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
@@ -58,9 +54,9 @@ export function PlaceEditorPage() {
   return (
     <DemoPage
       title="New place"
-      description="Draw a circle on the map or enter center + radius. Geometry POSTs to /api/v1/geofences."
+      description="Draw a circle on the map or enter a center point and radius to create a geofence."
       emptyTitle="Editor unavailable"
-      emptyDescription="Map tiles or Terra Draw failed to load."
+      emptyDescription="Map drawing tools failed to load."
       derivedState="active"
       hideSwitcher
     >
@@ -88,7 +84,7 @@ export function PlaceEditorPage() {
           <label className="block text-sm">
             <span className="text-text-muted">Name</span>
             <input
-              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-label="Place name"
@@ -99,7 +95,7 @@ export function PlaceEditorPage() {
             <input
               type="number"
               min={1}
-              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
               value={radiusM}
               onChange={(e) => setRadiusM(Number(e.target.value))}
               aria-label="Radius meters"
@@ -108,14 +104,18 @@ export function PlaceEditorPage() {
           <label className="block text-sm">
             <span className="text-text-muted">Center lat, lng</span>
             <input
-              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
               value={coords}
               onChange={(e) => setCoords(e.target.value)}
               placeholder="latitude, longitude"
               aria-label="Center coordinates"
             />
           </label>
-          {formError ? <p className="text-sm text-critical">{formError}</p> : null}
+          {formError ? (
+            <p role="alert" aria-live="assertive" className="text-sm text-critical">
+              {formError}
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <Button
               disabled={createMut.isPending || saveLocked}

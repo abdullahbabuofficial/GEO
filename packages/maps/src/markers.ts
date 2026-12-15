@@ -1,5 +1,7 @@
 import maplibregl, { type LngLatLike, type Map, type Marker } from 'maplibre-gl';
 
+export type { LngLatLike, Map, Marker };
+
 export function addMarker(
   map: Map,
   lngLat: LngLatLike,

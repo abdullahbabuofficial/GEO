@@ -15,6 +15,7 @@ config:
   liveLocationTtlSeconds: 90
   logLevel: info
   otelEndpoint: ""
+  camaraMode: simulator
 
 postgresql:
   # External by default; set enabled + dependency when bundling.
@@ -23,17 +24,38 @@ postgresql:
   port: 5432
   database: geo_sentinel
   existingSecret: geo-sentinel-db
+  databaseUrlSecretKey: database-url
+  migrateDatabaseUrlSecretKey: migrate-database-url
   # Use PostGIS-capable image when chart dependency is enabled.
 
 redis:
   enabled: false
   host: redis
   port: 6379
+  existingSecret: geo-sentinel-redis
+  redisUrlSecretKey: redis-url
   # Must remain non-persistent (appendonly no) for live location.
+
+migrations:
+  enabled: true
+  image:
+    repository: geo-sentinel/migrate
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
 
 coreApi:
   enabled: true
-  replicaCount: 2
+  # Default 1 replica; scale-up is safe once shared Postgres+Redis storage is deployed.
+  replicaCount: 1
   image:
     repository: geo-sentinel/core-api
     tag: "0.1.0"
@@ -41,6 +63,12 @@ coreApi:
   service:
     type: ClusterIP
     port: 8080
+  healthProbes:
+    # Leave empty to default to the in-cluster ingest-gateway and camara-bridge Services.
+    ingestGatewayUrl: ""
+    camaraBridgeUrl: ""
+    # Configure explicitly when probing a simulator or non-secret health endpoint.
+    camaraUpstreamUrl: ""
   resources:
     requests:
       cpu: 50m
@@ -52,7 +80,8 @@ coreApi:
 
 ingestGateway:
   enabled: true
-  replicaCount: 2
+  # Default 1 replica; scale-up is safe once shared Postgres+Redis storage is deployed.
+  replicaCount: 1
   image:
     repository: geo-sentinel/ingest-gateway
     tag: "0.1.0"
@@ -108,7 +137,7 @@ ingress:
           service: camara-bridge
         - path: /ws
           pathType: Prefix
-          service: core-api
+          service: ingest-gateway
   tls: []
 
 serviceAccount:

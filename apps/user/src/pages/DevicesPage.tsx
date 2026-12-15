@@ -1,7 +1,7 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, deriveViewState } from '@geo/api-client';
-import { deviceDetailPath } from '@geo/config';
+import { APP_ROUTES, deviceDetailPath } from '@geo/config';
 import { DemoPage } from '../components/DemoPage';
 
 function formatLastSeen(iso?: string) {
@@ -14,6 +14,7 @@ function formatLastSeen(iso?: string) {
 }
 
 export function DevicesPage() {
+  const navigate = useNavigate();
   const devicesQ = useQuery({
     queryKey: ['devices'],
     queryFn: () => api.devices.list(),
@@ -26,6 +27,8 @@ export function DevicesPage() {
       title="Devices"
       description="Authorized tracking endpoints. Enrollment requires on-device confirmation."
       emptyTitle="No enrolled devices"
+      emptyActionLabel="Enroll device"
+      onEmptyAction={() => navigate(APP_ROUTES.enroll)}
       derivedState={derivedState}
       onRetry={() => void devicesQ.refetch()}
     >

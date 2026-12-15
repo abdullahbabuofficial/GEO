@@ -4,28 +4,106 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
+	"github.com/abdullahbabuofficial/GEO/internal/observability"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
+
+const maxJSONBodyBytes = 1 << 20 // 1 MiB
 
 // LiveDeviceClearer deletes volatile Redis live:device:{id} state on revoke.
 type LiveDeviceClearer func(ctx context.Context, deviceID string) error
 
 // API holds shared dependencies for HTTP handlers.
 type API struct {
-	Auth            *auth.Service
-	Store           auth.Store
-	DB              *pgxpool.Pool
-	Redis           *redis.Client
-	Resources       *ResourceStore
-	LiveTTL         time.Duration
-	Ready           func() error
-	ClearLiveDevice LiveDeviceClearer
+	Auth               *auth.Service
+	Store              auth.Store
+	DB                 *pgxpool.Pool
+	Redis              *redis.Client
+	Resources          *ResourceStore
+	Metrics            *observability.Metrics
+	RecoveryLimiter    *middleware.RecoveryLimiter
+	LiveTTL            time.Duration
+	Ready              func() error
+	ClearLiveDevice    LiveDeviceClearer
+	HealthProbes       HealthProbeConfig
+	HealthProber       *HealthProber
+	HealthCacheTTL     time.Duration
+	HealthProbeTimeout time.Duration
+
+	initMu sync.Mutex
+}
+
+func (a *API) healthProber() *HealthProber {
+	a.initMu.Lock()
+	defer a.initMu.Unlock()
+	if a.HealthProber != nil {
+		return a.HealthProber
+	}
+	cfg := a.HealthProbes
+	if cfg.IngestGatewayURL == "" {
+		cfg.IngestGatewayURL = strings.TrimSpace(os.Getenv("INGEST_GATEWAY_HEALTH_URL"))
+	}
+	if cfg.CamaraBridgeURL == "" {
+		cfg.CamaraBridgeURL = strings.TrimSpace(os.Getenv("CAMARA_BRIDGE_HEALTH_URL"))
+	}
+	if cfg.CamaraUpstreamURL == "" {
+		cfg.CamaraUpstreamURL = strings.TrimSpace(os.Getenv("CAMARA_UPSTREAM_HEALTH_URL"))
+	}
+	if cfg.CamaraMode == "" {
+		cfg.CamaraMode = strings.TrimSpace(os.Getenv("CAMARA_MODE"))
+	}
+	if a.HealthCacheTTL > 0 {
+		cfg.CacheTTL = a.HealthCacheTTL
+	}
+	if a.HealthProbeTimeout > 0 {
+		cfg.PerProbeTimeout = a.HealthProbeTimeout
+		if cfg.OverallTimeout <= 0 {
+			overall := a.HealthProbeTimeout + 150*time.Millisecond
+			if overall > DefaultHealthOverallTimeout {
+				overall = DefaultHealthOverallTimeout
+			}
+			cfg.OverallTimeout = overall
+		}
+	}
+	a.HealthProber = NewHealthProber(cfg)
+	return a.HealthProber
+}
+
+func (a *API) recoveryLimiter() *middleware.RecoveryLimiter {
+	a.initMu.Lock()
+	defer a.initMu.Unlock()
+	if a.RecoveryLimiter == nil {
+		a.RecoveryLimiter = middleware.DefaultRecoveryLimiter()
+	}
+	return a.RecoveryLimiter
+}
+
+func (a *API) appendAudit(ctx context.Context, ownerID, actor, action, resourceType, resourceID string, meta map[string]any) {
+	if a.Store == nil || ownerID == "" {
+		return
+	}
+	if actor == "" {
+		actor = "owner"
+	}
+	_, _ = a.Store.AppendAuditEvent(ctx, auth.AuditEvent{
+		OwnerID:      ownerID,
+		Actor:        actor,
+		Action:       action,
+		ResourceType: resourceType,
+		ResourceID:   resourceID,
+		Metadata:     meta,
+		CreatedAt:    time.Now().UTC(),
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -34,8 +112,36 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func isMaxBytesError(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
+
+func writeBodyError(w http.ResponseWriter, err error, validationMessage string) {
+	if isMaxBytesError(err) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error": map[string]any{"code": "payload_too_large", "message": "request body exceeds 1 MiB limit"},
+		})
+		return
+	}
+	if validationMessage == "" {
+		validationMessage = "invalid_json"
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"error": map[string]any{"code": "validation_error", "message": validationMessage},
+	})
+}
+
 func writeError(w http.ResponseWriter, err error) {
 	switch {
+	case isMaxBytesError(err):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error": map[string]any{"code": "payload_too_large", "message": "request body exceeds 1 MiB limit"},
+		})
+	case errors.Is(err, auth.ErrDBUnavailable):
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": map[string]any{"code": "service_unavailable", "message": "database_unavailable"},
+		})
 	case errors.Is(err, auth.ErrAlreadySetup):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": map[string]any{"code": "conflict", "message": "setup_already_completed"},
@@ -79,10 +185,21 @@ func writeError(w http.ResponseWriter, err error) {
 	}
 }
 
-func decodeJSON(r *http.Request, dst any) error {
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	defer r.Body.Close()
 	dec := json.NewDecoder(r.Body)
 	return dec.Decode(dst)
+}
+
+// decodeOptionalJSON decodes a JSON body when present, returning nil for empty bodies
+// while still enforcing the 1 MiB MaxBytesReader limit.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	err := decodeJSON(w, r, dst)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 func requireSession(r *http.Request) (*auth.Session, error) {

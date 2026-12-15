@@ -67,6 +67,7 @@ type Consent struct {
 	Version   string     `json:"version"`
 	GrantedAt *time.Time `json:"granted_at,omitempty"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	UpdatedAt time.Time  `json:"updated_at,omitempty"`
 }
 
 // LiveLocationPoint matches OpenAPI LiveLocationPoint.

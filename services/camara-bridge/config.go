@@ -15,6 +15,7 @@ type Config struct {
 	WebhookSecret   string
 	AdminToken      string
 	GeoEnv          string
+	DatabaseURL     string
 	SimulatorURL    string
 	SimClientID     string
 	SimClientSecret string
@@ -26,10 +27,11 @@ func LoadConfig() Config {
 	return Config{
 		Addr: envOr("CAMARA_BRIDGE_ADDR", ":8082"),
 		Mode: strings.ToLower(envOr("CAMARA_MODE", "simulator")),
-		// Never default to a hardcoded production secret. Empty → webhooks rejected (503).
+		// Never default to a hardcoded production secret. Empty -> webhooks rejected (503).
 		WebhookSecret:   strings.TrimSpace(os.Getenv("CAMARA_WEBHOOK_SECRET")),
 		AdminToken:      strings.TrimSpace(os.Getenv("GEO_ADMIN_TOKEN")),
 		GeoEnv:          strings.ToLower(envOr("GEO_ENV", "development")),
+		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		SimulatorURL:    strings.TrimRight(envOr("CAMARA_SIMULATOR_URL", "http://localhost:8090"), "/"),
 		SimClientID:     envOr("CAMARA_SIM_CLIENT_ID", "geo-sim-client"),
 		SimClientSecret: envOr("CAMARA_SIM_CLIENT_SECRET", "geo-sim-secret"),

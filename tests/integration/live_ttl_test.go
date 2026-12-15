@@ -6,9 +6,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abdullahbabuofficial/GEO/internal/privacy"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
+
+// TestLiveTTLClampContract verifies live location TTL is strictly clamped to <= 90s.
+func TestLiveTTLClampContract(t *testing.T) {
+	require.Equal(t, 90*time.Second, privacy.ClampLiveTTL(0))
+	require.Equal(t, 90*time.Second, privacy.ClampLiveTTL(180*time.Second))
+	require.Equal(t, 30*time.Second, privacy.ClampLiveTTL(30*time.Second))
+}
 
 // Live location must never be durable. Expected Redis behavior:
 //   - Keys for live coordinates use TTL ≤ LIVE_LOCATION_TTL_SECONDS (default 90).

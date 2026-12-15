@@ -8,13 +8,13 @@ info:
 
     **Privacy**
     - Live coordinates are volatile (Redis TTL ≤ 90s) and are never durable by default.
-    - `GET /api/v1/locations/live` MUST return `Cache-Control: no-store`.
+    - `GET /api/v1/locations/live`, `GET /api/v1/locations/devices/{id}`, and `GET /api/v1/trust` MUST return `Cache-Control: no-store`.
     - Trip points exist only after explicit recording.
 
     **Security**
-    - Cookie session (`geo_session`) after WebAuthn.
+    - Cookie session (`geo_session` or `__Host-geo_session` in HTTPS production) after WebAuthn.
     - CSRF double-submit on browser mutations (`X-CSRF-Token` + `geo_csrf` cookie).
-    - Mutations accept `Idempotency-Key` for safe retries.
+    - `Idempotency-Key` is accepted by CORS on mutations and reserved for future server-side deduplication (HTTP mutations are not yet server-side deduplicated; carrier webhooks deduplicate on CloudEvent `id`).
     - Admin routes require fresh FIDO2 step-up (`step_up_required` if missing).
   license:
     name: Proprietary
@@ -23,46 +23,111 @@ info:
 servers:
   - url: https://localhost:8443
     description: Local Nginx TLS
-  - url: / 
+  - url: /
     description: Same-origin
 
 tags:
+  - name: System
+    description: Health, readiness, and Prometheus metrics endpoints
   - name: Auth
+    description: Single-owner WebAuthn bootstrap, authentication, recovery, and passkey credentials
   - name: Devices
+    description: Authorized tracking device enrollment and revocation
   - name: Sessions
+    description: Browser auth sessions and device live/trip tracking sessions
   - name: Locations
+    description: Volatile live location reads (Redis TTL ≤ 90s, Cache-Control no-store)
+  - name: Trust
+    description: Advisory location confidence and trust assessments
   - name: Geofences
+    description: Owner-defined geofence polygons and triggers
   - name: Trips
+    description: Explicitly recorded trips and trip points
   - name: Alerts
+    description: Geofence, trust, and system alerts
   - name: Consents
+    description: Explicit owner consent grants and revocations
   - name: Admin
+    description: Step-up protected operational administration endpoints
   - name: Webhooks
+    description: Carrier / CAMARA CloudEvents webhook ingress
 
 paths:
-  /api/v1/auth/setup:
-    post:
-      tags: [Auth]
-      operationId: authSetup
-      summary: One-time owner bootstrap with passkey attestation
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AuthSetupRequest"
+  /healthz:
+    get:
+      tags: [System]
+      operationId: healthz
+      summary: Liveness probe
+      security: []
       responses:
-        "201":
-          description: Owner created; session cookie set
-          headers:
-            Set-Cookie:
-              schema:
-                type: string
+        "200":
+          description: Process is alive
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthMeResponse"
+                $ref: "#/components/schemas/HealthStatusResponse"
+
+  /readyz:
+    get:
+      tags: [System]
+      operationId: readyz
+      summary: Readiness probe
+      description: Verifies backing store connectivity when PostgreSQL is configured.
+      security: []
+      responses:
+        "200":
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatusResponse"
+        "503":
+          description: Backing dependency is not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatusResponse"
+
+  /metrics:
+    get:
+      tags: [System]
+      operationId: prometheusMetrics
+      summary: Prometheus scrape endpoint
+      description: |
+        Exposes service metrics in Prometheus text exposition format.
+        **Privacy invariant**: Never emits coordinate labels (`lat`, `lon`, `latitude`, `longitude`),
+        credentials, or sensitive device/owner identifiers.
+      security: []
+      responses:
+        "200":
+          description: Prometheus metrics text payload
+          content:
+            text/plain; version=0.0.4; charset=utf-8:
+              schema:
+                type: string
+
+  /api/v1/auth/setup/options:
+    post:
+      tags: [Auth]
+      operationId: authSetupOptions
+      summary: Begin WebAuthn bootstrap ceremony for one-time owner setup
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/BootstrapToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSetupOptionsRequest"
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions for owner bootstrap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthRegisterOptionsResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -75,12 +140,58 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/setup:
+    post:
+      tags: [Auth]
+      operationId: authSetup
+      summary: One-time owner bootstrap with passkey attestation
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/BootstrapToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSetupRequest"
+      responses:
+        "201":
+          description: Owner created; session cookie set and one-time recovery codes returned
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSetupResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Setup already completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/login/options:
     post:
       tags: [Auth]
       operationId: authLoginOptions
       summary: Begin WebAuthn authentication (or step-up)
+      security:
+        - sessionCookie: []
+        - {}
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -96,14 +207,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthLoginOptionsResponse"
+        "409":
+          description: Owner setup has not been completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/login/verify:
     post:
       tags: [Auth]
       operationId: authLoginVerify
       summary: Verify WebAuthn assertion; establish session or step-up
+      security:
+        - sessionCookie: []
+        - {}
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -114,7 +236,7 @@ paths:
               $ref: "#/components/schemas/AuthLoginVerifyRequest"
       responses:
         "200":
-          description: Authenticated
+          description: Authenticated or step-up elevated
           headers:
             Set-Cookie:
               schema:
@@ -122,17 +244,219 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthMeResponse"
+                $ref: "#/components/schemas/AuthLoginVerifyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/register/options:
+    post:
+      tags: [Auth]
+      operationId: authRegisterOptions
+      summary: Begin WebAuthn passkey registration for the authenticated owner
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthRegisterOptionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Owner setup has not been completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/register/verify:
+    post:
+      tags: [Auth]
+      operationId: authRegisterVerify
+      summary: Verify WebAuthn attestation and register an additional owner passkey
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRegisterVerifyRequest"
+      responses:
+        "201":
+          description: Passkey credential registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthRegisterVerifyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/webauthn/register/begin:
+    post:
+      tags: [Auth]
+      operationId: webauthnRegisterBegin
+      summary: Alias of POST /api/v1/auth/register/options
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthRegisterOptionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Owner setup has not been completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/webauthn/register/finish:
+    post:
+      tags: [Auth]
+      operationId: webauthnRegisterFinish
+      summary: Alias of POST /api/v1/auth/register/verify
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRegisterVerifyRequest"
+      responses:
+        "201":
+          description: Passkey credential registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthRegisterVerifyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/webauthn/login/begin:
+    post:
+      tags: [Auth]
+      operationId: webauthnLoginBegin
+      summary: Alias of POST /api/v1/auth/login/options
+      security:
+        - sessionCookie: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginOptionsRequest"
+      responses:
+        "200":
+          description: PublicKeyCredentialRequestOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthLoginOptionsResponse"
+        "409":
+          description: Owner setup has not been completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/webauthn/login/finish:
+    post:
+      tags: [Auth]
+      operationId: webauthnLoginFinish
+      summary: Alias of POST /api/v1/auth/login/verify
+      security:
+        - sessionCookie: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginVerifyRequest"
+      responses:
+        "200":
+          description: Authenticated or step-up elevated
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthLoginVerifyResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/recovery:
     post:
       tags: [Auth]
       operationId: authRecovery
       summary: Consume a single-use recovery code
+      description: |
+        Validates a hashed single-use recovery code and establishes a limited session
+        for passkey re-binding. Rate-limited per client to prevent brute-force guessing.
+      security: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -143,15 +467,23 @@ paths:
               $ref: "#/components/schemas/AuthRecoveryRequest"
       responses:
         "200":
-          description: Recovery accepted; limited session for passkey re-bind
+          description: Recovery accepted; limited session established for passkey re-bind
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthMeResponse"
+                $ref: "#/components/schemas/AuthRecoveryResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/logout:
     post:
@@ -164,10 +496,23 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       responses:
-        "204":
+        "200":
           description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [logged_out]
+        "204":
+          description: Logged out (no content)
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/me:
     get:
@@ -186,6 +531,8 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AuthMeResponse"
                   - $ref: "#/components/schemas/AuthSetupStatusResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     patch:
       tags: [Auth]
       operationId: updateProfile
@@ -208,8 +555,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthMeResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/credentials:
     get:
@@ -233,6 +584,33 @@ paths:
                       $ref: "#/components/schemas/AuthCredential"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/step-up/clear:
+    post:
+      tags: [Auth]
+      operationId: authStepUpClear
+      summary: Clear admin step-up elevation on the current session
+      description: |
+        Clears `step_up_expires_at` on the current session while keeping the regular
+        owner session authenticated. Appends an `auth.step_up_cleared` audit event.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Admin step-up cleared; owner session remains authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStepUpClearResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/devices:
     get:
@@ -280,15 +658,21 @@ paths:
     delete:
       tags: [Devices]
       operationId: revokeDevice
-      summary: Revoke device (alias of revoke)
+      summary: Revoke device (alias of POST /api/v1/devices/{deviceId}/revoke)
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       responses:
-        "204":
+        "200":
           description: Revoked; live keys cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "204":
+          description: Revoked; live keys cleared (no content)
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -327,6 +711,7 @@ paths:
       tags: [Devices]
       operationId: enrollConfirm
       summary: Confirm enrollment from the device being enrolled
+      security: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -361,18 +746,114 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfToken"
       responses:
+        "200":
+          description: Revoked; live keys cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
         "204":
-          description: Revoked
+          description: Revoked (no content)
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/sessions:
+    get:
+      tags: [Sessions]
+      operationId: listAuthSessions
+      summary: List active browser auth sessions for the owner
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active auth session list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuthSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    delete:
+      tags: [Sessions]
+      operationId: revokeAuthSession
+      summary: Revoke a browser auth session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [revoked]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/sessions/rotate:
+    post:
+      tags: [Sessions]
+      operationId: rotateSession
+      summary: Rotate current browser session token and extend expiry
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Session rotated; updated session cookie set
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt]
+                properties:
+                  expiresAt:
+                    type: string
+                    format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/sessions/start:
     post:
       tags: [Sessions]
       operationId: sessionStart
       summary: Start live session; optionally begin trip recording
+      description: |
+        Requires explicit owner consent (`live_tracking` always; `trip_recording` when
+        `record: true`). Returns `403` with error code `consent_denied` if consent is missing or revoked.
       security:
         - sessionCookie: []
       parameters:
@@ -396,7 +877,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ConsentDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/v1/sessions/pause:
     post:
@@ -480,6 +963,76 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/v1/locations/devices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Locations]
+      operationId: getDeviceLiveLocation
+      summary: Current volatile live point for one owned device
+      description: |
+        Reads Redis live state only for the requested device. Response **MUST** include
+        `Cache-Control: no-store` and must never be CDN-cached.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Device live location (or null/stale when no active volatile point)
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceLiveLocationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trust:
+    get:
+      tags: [Trust]
+      operationId: listTrustAssessments
+      summary: Advisory location trust assessments for owner devices
+      description: |
+        Returns advisory trust assessments derived from volatile live evidence and
+        optional carrier signals. Assessments are advisory only and never proof of
+        authenticity or spoofing. Response **MUST** include `Cache-Control: no-store`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: device_id
+          in: query
+          required: false
+          description: Optional device UUID filter
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Advisory trust assessments
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrustAssessmentsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/geofences:
     get:
       tags: [Geofences]
@@ -535,6 +1088,7 @@ paths:
     get:
       tags: [Geofences]
       operationId: getGeofence
+      summary: Get geofence by id
       security:
         - sessionCookie: []
       responses:
@@ -551,6 +1105,7 @@ paths:
     patch:
       tags: [Geofences]
       operationId: updateGeofence
+      summary: Update geofence by id
       security:
         - sessionCookie: []
       parameters:
@@ -580,6 +1135,7 @@ paths:
     delete:
       tags: [Geofences]
       operationId: deleteGeofence
+      summary: Soft-delete geofence by id
       security:
         - sessionCookie: []
       parameters:
@@ -597,6 +1153,7 @@ paths:
     get:
       tags: [Trips]
       operationId: listTrips
+      summary: List recorded trips
       security:
         - sessionCookie: []
       parameters:
@@ -669,6 +1226,7 @@ paths:
     get:
       tags: [Trips]
       operationId: getTrip
+      summary: Get trip by id
       security:
         - sessionCookie: []
       responses:
@@ -685,6 +1243,7 @@ paths:
     patch:
       tags: [Trips]
       operationId: updateTrip
+      summary: Update trip status
       security:
         - sessionCookie: []
       parameters:
@@ -714,6 +1273,7 @@ paths:
     delete:
       tags: [Trips]
       operationId: deleteTrip
+      summary: Delete trip and all recorded points
       security:
         - sessionCookie: []
       parameters:
@@ -733,6 +1293,7 @@ paths:
     get:
       tags: [Trips]
       operationId: getTripPoints
+      summary: List recorded points for a trip
       security:
         - sessionCookie: []
       parameters:
@@ -768,6 +1329,7 @@ paths:
     get:
       tags: [Alerts]
       operationId: listAlerts
+      summary: List alerts
       security:
         - sessionCookie: []
       parameters:
@@ -798,6 +1360,7 @@ paths:
     get:
       tags: [Alerts]
       operationId: getAlert
+      summary: Get alert by id
       security:
         - sessionCookie: []
       responses:
@@ -816,6 +1379,7 @@ paths:
     post:
       tags: [Alerts]
       operationId: ackAlert
+      summary: Acknowledge alert
       security:
         - sessionCookie: []
       parameters:
@@ -838,6 +1402,7 @@ paths:
     post:
       tags: [Alerts]
       operationId: dismissAlert
+      summary: Dismiss alert
       security:
         - sessionCookie: []
       parameters:
@@ -860,6 +1425,7 @@ paths:
     get:
       tags: [Consents]
       operationId: listConsents
+      summary: List owner consents
       security:
         - sessionCookie: []
       responses:
@@ -919,6 +1485,7 @@ paths:
     get:
       tags: [Consents]
       operationId: getConsent
+      summary: Get consent by purpose
       security:
         - sessionCookie: []
       responses:
@@ -935,6 +1502,7 @@ paths:
     delete:
       tags: [Consents]
       operationId: revokeConsent
+      summary: Revoke consent by purpose
       security:
         - sessionCookie: []
       parameters:
@@ -971,6 +1539,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminCarriers
+      summary: Get carrier and CAMARA mode status
       security:
         - sessionCookie: []
       responses:
@@ -989,6 +1558,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminListSubscriptions
+      summary: List CAMARA subscriptions
       security:
         - sessionCookie: []
       responses:
@@ -1011,6 +1581,7 @@ paths:
     post:
       tags: [Admin]
       operationId: adminCreateSubscription
+      summary: Create CAMARA subscription
       security:
         - sessionCookie: []
       parameters:
@@ -1070,6 +1641,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminMetrics
+      summary: Operational metrics snapshot
       security:
         - sessionCookie: []
       responses:
@@ -1088,6 +1660,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminAudit
+      summary: List hash-chained audit events
       security:
         - sessionCookie: []
       parameters:
@@ -1117,6 +1690,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminListBackups
+      summary: List backup inventory
       security:
         - sessionCookie: []
       responses:
@@ -1139,6 +1713,7 @@ paths:
     post:
       tags: [Admin]
       operationId: adminTriggerBackup
+      summary: Trigger backup job
       security:
         - sessionCookie: []
       parameters:
@@ -1160,6 +1735,7 @@ paths:
     get:
       tags: [Admin]
       operationId: adminGetConfig
+      summary: Get non-secret runtime config
       security:
         - sessionCookie: []
       responses:
@@ -1176,6 +1752,7 @@ paths:
     put:
       tags: [Admin]
       operationId: adminPutConfig
+      summary: Update runtime config
       security:
         - sessionCookie: []
       parameters:
@@ -1208,6 +1785,7 @@ paths:
         Served by `camara-bridge`. Verifies webhook authentication, deduplicates
         on CloudEvent `id`, and enriches trust signals. Duplicate deliveries
         return 200 idempotently.
+      security: []
       parameters:
         - name: X-GEO-Webhook-Secret
           in: header
@@ -1256,17 +1834,28 @@ components:
       type: apiKey
       in: cookie
       name: geo_session
+      description: Owner session cookie (`geo_session`, or `__Host-geo_session` in HTTPS production deployments).
 
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
       in: header
-      required: true
-      description: Required on mutations for safe retries
+      required: false
+      description: |
+        Optional client-supplied idempotency key. Currently accepted by CORS and reserved for future
+        server-side deduplication; HTTP mutations are not yet server-side deduplicated on this header
+        (carrier webhooks deduplicate on CloudEvent `id`).
       schema:
         type: string
         minLength: 8
         maxLength: 128
+    BootstrapToken:
+      name: X-GEO-Bootstrap-Token
+      in: header
+      required: false
+      description: Optional header carrier for the one-time owner bootstrap token (alternative to `bootstrap_token` in the JSON body).
+      schema:
+        type: string
     CsrfToken:
       name: X-CSRF-Token
       in: header
@@ -1275,6 +1864,13 @@ components:
         type: string
     DeviceId:
       name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SessionId:
+      name: id
       in: path
       required: true
       schema:
@@ -1321,6 +1917,18 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+    ConsentDenied:
+      description: Required tracking or recording consent has not been granted
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            consent_denied:
+              value:
+                error:
+                  code: consent_denied
+                  message: Required consent is not granted
     StepUpRequired:
       description: Admin step-up required
       content:
@@ -1353,10 +1961,33 @@ components:
             $ref: "#/components/schemas/ApiError"
     RateLimited:
       description: Rate limited
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+          examples:
+            rate_limited:
+              value:
+                error:
+                  code: rate_limited
+                  message: Too many requests; please retry later
+    ServiceUnavailable:
+      description: Service unavailable (e.g. configured PostgreSQL backing store is unreachable)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            service_unavailable:
+              value:
+                error:
+                  code: service_unavailable
+                  message: Backing store unavailable
 
   schemas:
     ApiError:
@@ -1372,6 +2003,7 @@ components:
               enum:
                 - unauthorized
                 - forbidden
+                - consent_denied
                 - step_up_required
                 - validation_error
                 - not_found
@@ -1379,6 +2011,7 @@ components:
                 - rate_limited
                 - idempotency_conflict
                 - setup_disabled
+                - service_unavailable
                 - upstream_error
                 - internal_error
             message:
@@ -1389,17 +2022,194 @@ components:
             request_id:
               type: string
 
-    AuthSetupRequest:
+    HealthStatusResponse:
       type: object
-      required: [bootstrap_token, display_name, attestation]
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready, not_ready]
+
+    WebAuthnAttestation:
+      type: object
+      description: WebAuthn PublicKeyCredential attestation response produced by navigator.credentials.create().
+      required: [id, rawId, type, response]
+      properties:
+        id:
+          type: string
+          description: Base64url-encoded credential ID
+        rawId:
+          type: string
+          description: Base64url-encoded raw credential ID
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          type: object
+          required: [clientDataJSON, attestationObject]
+          properties:
+            clientDataJSON:
+              type: string
+              description: Base64url-encoded clientDataJSON
+            attestationObject:
+              type: string
+              description: Base64url-encoded CBOR attestationObject
+            transports:
+              type: array
+              items:
+                type: string
+
+    WebAuthnAssertion:
+      type: object
+      description: WebAuthn PublicKeyCredential assertion response produced by navigator.credentials.get().
+      required: [id, rawId, type, response]
+      properties:
+        id:
+          type: string
+          description: Base64url-encoded credential ID
+        rawId:
+          type: string
+          description: Base64url-encoded raw credential ID
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          type: object
+          required: [clientDataJSON, authenticatorData, signature]
+          properties:
+            clientDataJSON:
+              type: string
+              description: Base64url-encoded clientDataJSON
+            authenticatorData:
+              type: string
+              description: Base64url-encoded authenticatorData
+            signature:
+              type: string
+              description: Base64url-encoded assertion signature
+            userHandle:
+              type: ["string", "null"]
+              description: Optional base64url-encoded user handle
+
+    AuthSetupOptionsRequest:
+      type: object
       properties:
         bootstrap_token:
           type: string
+          description: One-time bootstrap token (may alternatively be passed via X-GEO-Bootstrap-Token header).
         display_name:
           type: string
+          minLength: 1
+
+    AuthSetupRequest:
+      type: object
+      required: [bootstrap_token, display_name, ceremonyId, attestation]
+      properties:
+        bootstrap_token:
+          type: string
+          description: One-time bootstrap token (may alternatively be supplied in X-GEO-Bootstrap-Token header).
+        display_name:
+          type: string
+        ceremonyId:
+          type: string
+          format: uuid
+          description: Ceremony ID returned by POST /api/v1/auth/setup/options.
         attestation:
+          $ref: "#/components/schemas/WebAuthnAttestation"
+        friendly_name:
+          type: string
+
+    AuthSetupResponse:
+      type: object
+      required: [ownerId, sessionId, expiresAt, recoveryCodes]
+      properties:
+        ownerId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+          description: Single-use plaintext recovery codes shown once during bootstrap.
+
+    AuthRegisterOptionsResponse:
+      type: object
+      description: WebAuthn PublicKeyCredentialCreationOptions returned flat with ceremonyId.
+      required: [ceremonyId, challenge, rp, user, pubKeyCredParams]
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        challenge:
+          type: string
+        rp:
           type: object
-          additionalProperties: true
+          required: [name, id]
+          properties:
+            name:
+              type: string
+            id:
+              type: string
+        user:
+          type: object
+          required: [id, name, displayName]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            displayName:
+              type: string
+        pubKeyCredParams:
+          type: array
+          items:
+            type: object
+            required: [type, alg]
+            properties:
+              type:
+                type: string
+                enum: [public-key]
+              alg:
+                type: integer
+        timeout:
+          type: integer
+        attestation:
+          type: string
+
+    AuthRegisterVerifyRequest:
+      type: object
+      required: [ceremonyId, attestation]
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        attestation:
+          $ref: "#/components/schemas/WebAuthnAttestation"
+        friendlyName:
+          type: string
+        credentialId:
+          type: string
+          deprecated: true
+          description: Deprecated legacy field; prefer attestation.id.
+        publicKey:
+          type: string
+          deprecated: true
+          description: Deprecated legacy field; prefer attestation.response.attestationObject.
+
+    AuthRegisterVerifyResponse:
+      type: object
+      required: [id, friendlyName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        friendlyName:
+          type: string
 
     AuthLoginOptionsRequest:
       type: object
@@ -1436,17 +2246,34 @@ components:
 
     AuthLoginVerifyRequest:
       type: object
-      required: [ceremonyId]
+      required: [ceremonyId, assertion]
       properties:
         ceremonyId:
           type: string
           format: uuid
-        credentialId:
-          type: string
+        assertion:
+          $ref: "#/components/schemas/WebAuthnAssertion"
         sessionId:
           type: string
           format: uuid
-          description: Required for step-up; may be inferred from the session cookie.
+          description: Optional session ID for step-up binding; may be inferred from the session cookie.
+        credentialId:
+          type: string
+          deprecated: true
+          description: Deprecated legacy alias for assertion.id.
+
+    AuthLoginVerifyResponse:
+      type: object
+      required: [sessionId, expiresAt, stepUp]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        stepUp:
+          type: boolean
 
     AuthRecoveryRequest:
       type: object
@@ -1454,6 +2281,40 @@ components:
       properties:
         code:
           type: string
+
+    AuthRecoveryResponse:
+      type: object
+      required: [sessionId, expiresAt, rebind]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        rebind:
+          type: boolean
+
+    AuthSession:
+      type: object
+      required: [id, created_at, expires_at, step_up_active]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        step_up_active:
+          type: boolean
+        step_up_expires_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
 
     AuthMeResponse:
       type: object
@@ -1482,6 +2343,15 @@ components:
           type: string
           format: uuid
         authenticated:
+          type: boolean
+
+    AuthStepUpClearResponse:
+      type: object
+      required: [ok, step_up_active]
+      properties:
+        ok:
+          type: boolean
+        step_up_active:
           type: boolean
 
     AuthProfileUpdateRequest:
@@ -1520,6 +2390,10 @@ components:
         setup_required:
           type: boolean
         setup_disabled:
+          type: boolean
+        setup_completed:
+          type: boolean
+        authenticated:
           type: boolean
 
     Device:
@@ -1592,6 +2466,9 @@ components:
           type: boolean
         recording:
           type: boolean
+        status:
+          type: string
+          enum: [active, paused, stopped]
         trip_id:
           type: string
           format: uuid
@@ -1623,8 +2500,12 @@ components:
           format: date-time
         latitude:
           type: number
+          minimum: -90
+          maximum: 90
         longitude:
           type: number
+          minimum: -180
+          maximum: 180
         accuracy_m:
           type: number
         speed_mps:
@@ -1638,6 +2519,8 @@ components:
         expires_at:
           type: string
           format: date-time
+        mocked:
+          type: boolean
 
     LiveLocationResponse:
       type: object
@@ -1650,6 +2533,32 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LiveLocationPoint"
+
+    DeviceLiveLocationResponse:
+      type: object
+      required: [device_id, live, stale]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        live:
+          oneOf:
+            - $ref: "#/components/schemas/LiveLocationPoint"
+            - type: "null"
+        stale:
+          type: boolean
+
+    TrustAssessmentsResponse:
+      type: object
+      required: [assessments, generated_at]
+      properties:
+        assessments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustAssessment"
+        generated_at:
+          type: string
+          format: date-time
 
     Geofence:
       $ref: "../schemas/Geofence.json"
@@ -1909,8 +2818,18 @@ components:
           enum: [ok, degraded, down]
         latency_ms:
           type: number
+          minimum: 0
+          description: Probe round-trip latency in milliseconds.
+        checked_at:
+          type: string
+          format: date-time
+          description: UTC RFC3339 timestamp when this component was probed.
+        simulated:
+          type: boolean
+          description: True when probing a simulated carrier upstream rather than a real provider.
         detail:
           type: string
+          description: Short non-PII diagnostic status (never contains credentials, secrets, or coordinates).
 
     AdminHealth:
       type: object

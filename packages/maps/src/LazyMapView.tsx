@@ -1,6 +1,14 @@
 import { lazy, Suspense, forwardRef, type ComponentProps, type ReactNode } from 'react';
 import type { MapViewHandle } from './MapView';
 
+export type {
+  MapViewProps,
+  MapViewHandle,
+  Map,
+  LngLatLike,
+  StyleSpecification,
+} from './MapView';
+
 const MapView = lazy(() => import('./MapView'));
 
 export type LazyMapViewProps = ComponentProps<typeof MapView> & {

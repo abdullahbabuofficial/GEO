@@ -1,143 +1,167 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, deriveViewState } from '@geo/api-client';
+import {
+  api,
+  deriveViewState,
+  extractConsentPurpose,
+  isApiClientError,
+  isConsentDenied,
+  isServiceUnavailable,
+} from '@geo/api-client';
 import { APP_ROUTES } from '@geo/config';
 import {
   Button,
-  EmptyState,
-  ErrorState,
-  LoadingSkeleton,
-  PartialBanner,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetTitle,
   StateSwitcher,
+  StateView,
+  useDocumentTitle,
   useTheme,
   type ViewState,
 } from '@geo/ui';
-import {
-  LazyMapView,
-  accuracyCircle,
-  addMarker,
-  type Map,
-  type MapViewHandle,
-} from '@geo/maps';
+import { LazyMapView, type Map, type MapViewHandle } from '@geo/maps/view';
+import { accuracyCircle } from '@geo/maps/accuracy';
+import { addMarker, type Marker } from '@geo/maps/markers';
 
 import { useViewState } from '../hooks/useViewState';
 import { useBrowserLocation } from '../hooks/useBrowserLocation';
+import { useLiveStream } from '../hooks/useLiveStream';
 import { useUiStore } from '../store/uiStore';
 
-function readThemeColor(name: string, fallback: string): string {
-  if (typeof document === 'undefined') return fallback;
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return value || fallback;
+interface MapThemePalette {
+  accent: string;
+  accent2: string;
+  textMuted: string;
 }
 
-type LiveMarker = {
-  marker: ReturnType<typeof addMarker>;
-  color: string;
-};
-
-function syncLiveMarker(
-  map: Map,
-  markers: globalThis.Map<string, LiveMarker>,
-  sourceId: string,
-  lon: number,
-  lat: number,
-  color: string,
-) {
-  const current = markers.get(sourceId);
-  if (current?.color === color) {
-    current.marker.setLngLat([lon, lat]);
-    return;
+function readMapThemeColors(): MapThemePalette {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return { accent: '', accent2: '', textMuted: '' };
   }
-  current?.marker.remove();
-  markers.set(sourceId, { marker: addMarker(map, [lon, lat], { color }), color });
+  const styles = getComputedStyle(document.documentElement);
+  return {
+    accent: styles.getPropertyValue('--accent').trim(),
+    accent2: styles.getPropertyValue('--accent-2').trim(),
+    textMuted: styles.getPropertyValue('--text-muted').trim(),
+  };
 }
 
-function paintLiveLayer(
+interface MarkerEntry {
+  marker: Marker;
+  color: string;
+}
+
+function upsertLiveLayer(
   map: Map,
-  markers: globalThis.Map<string, LiveMarker>,
+  markers: globalThis.Map<string, MarkerEntry>,
+  key: string,
   lon: number,
   lat: number,
   accuracyM: number,
-  sourceId: string,
   stale: boolean,
+  colors: MapThemePalette,
 ) {
-  const accent = readThemeColor('--accent', '#38bdf8');
-  const markerColor = stale
-    ? readThemeColor('--text-muted', '#a4b3c7')
-    : readThemeColor('--accent-2', '#14b8a6');
-  const circle = accuracyCircle(lon, lat, accuracyM);
+  const sourceId = `accuracy-${key}`;
+  const fillId = `${sourceId}-fill`;
+  const lineId = `${sourceId}-line`;
+  const circle = accuracyCircle(lon, lat, Math.max(1, accuracyM));
+  const accentColor = colors.accent || 'currentColor';
+  const markerColor = stale ? colors.textMuted || accentColor : colors.accent2 || accentColor;
+
   const existing = map.getSource(sourceId) as { setData?: (d: unknown) => void } | undefined;
   if (existing?.setData) {
     existing.setData(circle);
-    if (map.getLayer(`${sourceId}-fill`)) {
-      map.setPaintProperty(`${sourceId}-fill`, 'fill-color', accent);
+    if (map.getLayer(fillId)) {
+      map.setPaintProperty(fillId, 'fill-color', accentColor);
     }
-    if (map.getLayer(`${sourceId}-line`)) {
-      map.setPaintProperty(`${sourceId}-line`, 'line-color', accent);
+    if (map.getLayer(lineId)) {
+      map.setPaintProperty(lineId, 'line-color', accentColor);
     }
   } else if (!map.getSource(sourceId)) {
     map.addSource(sourceId, { type: 'geojson', data: circle });
     map.addLayer({
-      id: `${sourceId}-fill`,
+      id: fillId,
       type: 'fill',
       source: sourceId,
-      paint: { 'fill-color': accent, 'fill-opacity': 0.15 },
+      paint: { 'fill-color': accentColor, 'fill-opacity': 0.15 },
     });
     map.addLayer({
-      id: `${sourceId}-line`,
+      id: lineId,
       type: 'line',
       source: sourceId,
-      paint: { 'line-color': accent, 'line-width': 1.5 },
+      paint: { 'line-color': accentColor, 'line-width': 1.5 },
     });
   }
-  syncLiveMarker(map, markers, sourceId, lon, lat, markerColor);
+
+  const existingMarker = markers.get(key);
+  if (existingMarker && existingMarker.color === markerColor) {
+    existingMarker.marker.setLngLat([lon, lat]);
+  } else {
+    existingMarker?.marker.remove();
+    const marker = addMarker(map, [lon, lat], { color: markerColor });
+    markers.set(key, { marker, color: markerColor });
+  }
 }
 
-function MapLegend() {
-  return (
-    <ul
-      aria-label="Map legend"
-      className="pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-x-3 gap-y-1 rounded-geo border border-border bg-surface/95 px-3 py-2 text-xs text-text shadow-float"
-    >
-      <li className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-2" aria-hidden />
-        Live
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-text-muted" aria-hidden />
-        Stale
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-accent bg-accent/20" aria-hidden />
-        Accuracy
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="h-2.5 w-3 shrink-0 rounded-sm border-2 border-accent" aria-hidden />
-        Geofence
-      </li>
-    </ul>
-  );
+function removeLiveLayer(
+  map: Map,
+  markers: globalThis.Map<string, MarkerEntry>,
+  key: string,
+) {
+  const existingMarker = markers.get(key);
+  if (existingMarker) {
+    existingMarker.marker.remove();
+    markers.delete(key);
+  }
+  const sourceId = `accuracy-${key}`;
+  const fillId = `${sourceId}-fill`;
+  const lineId = `${sourceId}-line`;
+  if (map.getLayer(fillId)) map.removeLayer(fillId);
+  if (map.getLayer(lineId)) map.removeLayer(lineId);
+  if (map.getSource(sourceId)) map.removeSource(sourceId);
 }
+
+function triggerMarkerPulse(marker: Marker | undefined, suppressMotion: boolean) {
+  if (!marker || suppressMotion) return;
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return;
+  }
+  const el = marker.getElement?.();
+  if (!el) return;
+  el.classList.remove('geo-live-marker-pulse');
+  // Force reflow so a subsequent live.update retriggers the single-shot pulse cleanly.
+  void el.offsetWidth;
+  el.classList.add('geo-live-marker-pulse');
+}
+
+type SessionFeedback =
+  | { kind: 'consent_denied'; purpose: string }
+  | { kind: 'service_unavailable'; message: string }
+  | { kind: 'error'; message: string };
 
 export function MapPage() {
+  useDocumentTitle('Live map');
   const { state: urlState, setState } = useViewState();
-  const { resolved: theme } = useTheme();
   const [params] = useSearchParams();
+  const { resolved: resolvedTheme, reducedMotion } = useTheme();
+  const framerReduced = useReducedMotion();
+  const suppressMotion = reducedMotion || Boolean(framerReduced);
+
   const mapRef = useRef<MapViewHandle>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
-  const markerBook = useRef<{ map: Map | null; markers: globalThis.Map<string, LiveMarker> }>({
-    map: null,
-    markers: new globalThis.Map(),
-  });
-  const [sheetMaxPx, setSheetMaxPx] = useState<number | null>(null);
+  const markersRef = useRef<globalThis.Map<string, MarkerEntry>>(new globalThis.Map());
   const { mapSheetOpen, setMapSheetOpen } = useUiStore();
   const loc = useBrowserLocation();
+  const liveStream = useLiveStream(true);
   const qc = useQueryClient();
+  const [sessionFeedback, setSessionFeedback] = useState<SessionFeedback | null>(null);
+  const [mapReadyTick, setMapReadyTick] = useState(0);
 
   const liveQ = useQuery({
     queryKey: ['locations', 'live'],
@@ -158,20 +182,75 @@ export function MapPage() {
       if (!primaryDevice) throw new Error('No enrolled device');
       return api.sessions.start({ device_id: primaryDevice.id, record });
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+    onSuccess: () => {
+      setSessionFeedback(null);
+      void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
+      void qc.invalidateQueries({ queryKey: ['trips'] });
+    },
+    onError: (err, record) => {
+      loc.stop();
+      if (isConsentDenied(err)) {
+        setSessionFeedback({
+          kind: 'consent_denied',
+          purpose: extractConsentPurpose(err) ?? (record ? 'trip_recording' : 'live_tracking'),
+        });
+        return;
+      }
+      if (isServiceUnavailable(err)) {
+        setSessionFeedback({
+          kind: 'service_unavailable',
+          message: 'Service unavailable. Try again shortly.',
+        });
+        return;
+      }
+      setSessionFeedback({
+        kind: 'error',
+        message: isApiClientError(err) ? err.message : 'Could not start tracking session.',
+      });
+    },
   });
+
   const pauseMut = useMutation({
     mutationFn: () => {
       if (!primaryDevice) throw new Error('No enrolled device');
       return api.sessions.pause({ device_id: primaryDevice.id });
     },
+    onSuccess: () => {
+      startMut.reset();
+    },
+    onError: (err) => {
+      setSessionFeedback({
+        kind: isServiceUnavailable(err) ? 'service_unavailable' : 'error',
+        message: isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not pause tracking session.',
+      });
+    },
   });
+
   const stopMut = useMutation({
     mutationFn: () => {
       if (!primaryDevice) throw new Error('No enrolled device');
       return api.sessions.stop({ device_id: primaryDevice.id });
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+    onSuccess: () => {
+      startMut.reset();
+      setSessionFeedback(null);
+      void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
+      void qc.invalidateQueries({ queryKey: ['trips'] });
+    },
+    onError: (err) => {
+      setSessionFeedback({
+        kind: isServiceUnavailable(err) ? 'service_unavailable' : 'error',
+        message: isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not stop tracking session.',
+      });
+    },
   });
 
   const remote = livePoints[0];
@@ -180,43 +259,81 @@ export function MapPage() {
   const lat = loc.fix?.latitude ?? remote?.latitude ?? emptyCenter[1];
   const hasAnyFix = Boolean(loc.fix || remote);
 
+  // Classify consent_denied before deriveViewState turns it into a generic error state (UXP-09).
+  const liveQueryConsentDenied = liveQ.isError && isConsentDenied(liveQ.error);
+  const liveQueryForState = liveQueryConsentDenied
+    ? { ...liveQ, isError: false, isSuccess: true }
+    : liveQ;
+
   const queryState = deriveViewState(
-    [liveQ, devicesQ],
-    liveQ.isSuccess && devicesQ.isSuccess && !hasAnyFix && devices.length === 0,
+    [liveQueryForState, devicesQ],
+    !liveQ.isPending &&
+      !devicesQ.isPending &&
+      !hasAnyFix &&
+      (devices.length === 0 || liveQueryConsentDenied),
   ) as ViewState;
 
-  const hasOverride = params.has('state');
-  const showSwitcher = hasOverride || params.get('demo') === '1';
-  const state = hasOverride ? urlState : queryState;
-  const showCanvas = state === 'empty' || state === 'active' || state === 'partial';
+  const showSwitcher = params.has('state') || params.get('demo') === '1';
+  const state = params.has('state') ? urlState : queryState;
   const recording = loc.isRecording || startMut.data?.recording === true;
+  const showConsentBanner =
+    sessionFeedback?.kind === 'consent_denied' || loc.consentDenied || liveQueryConsentDenied;
+  const requiredPurpose =
+    sessionFeedback?.kind === 'consent_denied'
+      ? sessionFeedback.purpose
+      : liveQueryConsentDenied
+        ? (extractConsentPurpose(liveQ.error) ?? 'live_tracking')
+        : 'live_tracking';
 
-  const paint = (map: Map) => {
-    if (markerBook.current.map !== map) {
-      markerBook.current = { map, markers: new globalThis.Map() };
-    }
-    const markers = markerBook.current.markers;
-    if (loc.fix) {
-      paintLiveLayer(
-        map,
-        markers,
-        loc.fix.longitude,
-        loc.fix.latitude,
-        loc.fix.accuracy,
-        'this-device',
-        false,
-      );
-    }
-    livePoints.forEach((p, i) => {
-      paintLiveLayer(map, markers, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`, p.stale);
-    });
-  };
+  const syncMapLayers = useCallback(
+    (map: Map) => {
+      const colors = readMapThemeColors();
+      const activeKeys = new Set<string>();
+
+      if (loc.fix) {
+        activeKeys.add('this-device');
+        upsertLiveLayer(
+          map,
+          markersRef.current,
+          'this-device',
+          loc.fix.longitude,
+          loc.fix.latitude,
+          loc.fix.accuracy,
+          false,
+          colors,
+        );
+      }
+
+      for (const point of livePoints) {
+        const key = `device-${point.device_id}`;
+        activeKeys.add(key);
+        upsertLiveLayer(
+          map,
+          markersRef.current,
+          key,
+          point.longitude,
+          point.latitude,
+          point.accuracy_m ?? 40,
+          point.stale,
+          colors,
+        );
+      }
+
+      for (const key of Array.from(markersRef.current.keys())) {
+        if (!activeKeys.has(key)) {
+          removeLiveLayer(map, markersRef.current, key);
+        }
+      }
+    },
+    [loc.fix, livePoints],
+  );
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();
     if (!map) return;
-    paint(map);
-  }, [loc.fix, livePoints, theme]);
+    if (!map.isStyleLoaded?.()) return;
+    syncMapLayers(map);
+  }, [syncMapLayers, resolvedTheme, mapReadyTick]);
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();
@@ -228,6 +345,23 @@ export function MapPage() {
     });
   }, [loc.fix]);
 
+  // UXP-10: single subtle marker opacity pulse on live.update arrival (suppressed under reduced motion).
+  useEffect(() => {
+    if (!liveStream.lastLiveUpdate) return;
+    const entry = markersRef.current.get(`device-${liveStream.lastLiveUpdate.deviceId}`);
+    triggerMarkerPulse(entry?.marker, suppressMotion);
+  }, [liveStream.lastLiveUpdate, suppressMotion]);
+
+  // Clean up marker references when map view unmounts (e.g. transitioning into empty/loading state).
+  useEffect(() => {
+    if (state !== 'active' && state !== 'partial') {
+      for (const { marker } of markersRef.current.values()) {
+        marker.remove();
+      }
+      markersRef.current.clear();
+    }
+  }, [state]);
+
   const deviceRows = useMemo(() => {
     const byId = new globalThis.Map(livePoints.map((p) => [p.device_id, p]));
     return devices.map((d) => ({
@@ -236,35 +370,20 @@ export function MapPage() {
     }));
   }, [devices, livePoints]);
 
-  useEffect(() => {
-    if (!showCanvas) return;
-    const dock = dockRef.current;
-    if (!dock) return;
-    const update = () => {
-      const available = Math.floor(window.innerHeight - dock.getBoundingClientRect().bottom - 8);
-      setSheetMaxPx(Math.min(18 * 16, Math.max(0, available)));
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(dock);
-    window.addEventListener('resize', update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', update);
-    };
-  }, [showCanvas, recording, state]);
+  const wsLabel =
+    liveStream.status === 'connected'
+      ? 'stream connected'
+      : liveStream.status === 'connecting'
+        ? 'stream connecting…'
+        : 'stream reconnecting';
 
-  const zoomBy = (delta: number) => {
-    const map = mapRef.current?.getMap();
-    if (!map) return;
-    map.zoomTo(map.getZoom() + delta);
-  };
+  const ttlDisplay = liveStream.serverTtlSeconds ?? 90;
 
   return (
-    <div className="relative flex h-[calc(100dvh-3.5rem-4rem)] flex-col overflow-hidden lg:h-full">
+    <div className="relative flex h-[calc(100dvh-3.5rem-4rem)] flex-col lg:h-full">
       {recording ? (
         <div
-          className="shrink-0 bg-critical px-3 py-2 text-center text-xs font-medium text-bg"
+          className="shrink-0 bg-critical px-3 py-2 text-center text-xs font-medium text-on-accent"
           role="status"
           aria-live="polite"
         >
@@ -272,197 +391,386 @@ export function MapPage() {
         </div>
       ) : null}
 
-      {state === 'loading' ? <LoadingSkeleton className="p-6" rows={8} label="Loading map" /> : null}
-
-      {state === 'error' ? (
-        <ErrorState
-          className="m-4"
-          description="Map telemetry feed failed."
-          onRetry={() => {
-            void liveQ.refetch();
-            void devicesQ.refetch();
-          }}
-        />
-      ) : null}
-
-      {showCanvas ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            ref={dockRef}
-            className="relative z-[45] min-h-0 overflow-y-auto border-b border-border bg-surface/95 px-3 py-3 backdrop-blur"
-          >
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <div className="min-w-0 flex-1 space-y-2">
-                {state === 'empty' ? (
-                  <EmptyState
-                    className="gap-1 p-3"
-                    title="No live positions"
-                    description="Start tracking on an enrolled device to populate the map."
-                  />
-                ) : null}
-                {devicesQ.isSuccess && devices.length === 0 ? (
-                  <Link
-                    to={APP_ROUTES.enroll}
-                    className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline"
-                  >
-                    Enroll a device
-                  </Link>
-                ) : null}
-                <div className="text-xs">
-                  <p className="font-medium text-text">Live layer · {loc.mode}</p>
-                  <p className="text-text-muted">TTL ≤ 90s · volatile · browser foreground only</p>
-                  {loc.fix ? (
-                    <p className="geo-mono mt-1 text-accent">
-                      ±{Math.round(loc.fix.accuracy)}m (this device)
-                    </p>
-                  ) : null}
-                  {remote ? (
-                    <p className="geo-mono mt-1 text-accent-2">
-                      API live · {livePoints.length} point{livePoints.length === 1 ? '' : 's'}
-                    </p>
-                  ) : null}
-                  {loc.error ? <p className="mt-1 text-critical">{loc.error}</p> : null}
-                  {loc.permission === 'denied' ? (
-                    <p className="mt-1 text-warning">
-                      Permission denied — enable location for this site.
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex flex-col items-start gap-2 lg:items-end">
-                <div role="group" aria-label="Tracking" className="flex flex-wrap gap-2">
-                  <Button
-                    className="min-h-11"
-                    size="sm"
-                    onClick={() => {
-                      loc.startLive();
-                      if (primaryDevice) startMut.mutate(false);
-                    }}
-                  >
-                    Start live
-                  </Button>
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      loc.pause();
-                      if (primaryDevice) pauseMut.mutate();
-                    }}
-                  >
-                    Pause
-                  </Button>
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      loc.startRecording();
-                      if (primaryDevice) startMut.mutate(true);
-                    }}
-                  >
-                    Record trip
-                  </Button>
-                  <Button
-                    className="min-h-11"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => {
-                      loc.stop();
-                      if (primaryDevice) stopMut.mutate();
-                    }}
-                  >
-                    Stop
-                  </Button>
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    size="sm"
-                    aria-expanded={mapSheetOpen}
-                    aria-haspopup="dialog"
-                    onClick={() => setMapSheetOpen(true)}
-                  >
-                    Devices
-                  </Button>
-                </div>
-                <div role="group" aria-label="Map tools" className="flex flex-wrap gap-2">
-                  <Button className="min-h-11" variant="secondary" size="sm" onClick={() => zoomBy(1)}>
-                    Zoom in
-                  </Button>
-                  <Button className="min-h-11" variant="secondary" size="sm" onClick={() => zoomBy(-1)}>
-                    Zoom out
-                  </Button>
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => mapRef.current?.flyTo([lon, lat], 14)}
-                  >
-                    Recenter
-                  </Button>
-                </div>
-              </div>
+      {/* Docked tracking action bar — always visible (empty, error, consent-denied, active, partial) and never obscured by the Devices sheet */}
+      <div className="z-20 shrink-0 border-b border-border bg-surface/95 px-3 py-2 backdrop-blur lg:pr-[23rem]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h1 className="text-base font-semibold tracking-tight text-text">Live map</h1>
+              <span className="text-xs text-text-muted">
+                {loc.mode} ·{' '}
+                <span
+                  className={
+                    liveStream.status === 'connected' ? 'text-success' : 'text-warning'
+                  }
+                >
+                  {wsLabel}
+                </span>
+              </span>
             </div>
+            <p className="text-xs text-text-muted">
+              TTL ≤ {ttlDisplay}s · volatile · browser foreground only
+              {loc.fix ? ` · ±${Math.round(loc.fix.accuracy)}m` : ''}
+              {remote
+                ? ` · ${livePoints.length} live point${livePoints.length === 1 ? '' : 's'}`
+                : ''}
+            </p>
           </div>
 
-          <div className="map-stage relative min-h-[7rem] flex-1">
-            {state === 'partial' ? (
-              <PartialBanner
-                className="absolute left-3 right-3 top-3 z-20 lg:right-16"
-                description="Showing browser and/or partial API fixes. Some feeds failed."
-              />
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="toolbar"
+            aria-label="Tracking controls"
+          >
+            <Button
+              className="min-h-11"
+              size="sm"
+              disabled={startMut.isPending}
+              onClick={() => {
+                setSessionFeedback(null);
+                loc.startLive();
+                if (primaryDevice) startMut.mutate(false);
+              }}
+            >
+              Start live
+            </Button>
+            <Button
+              className="min-h-11"
+              variant="secondary"
+              size="sm"
+              disabled={pauseMut.isPending}
+              onClick={() => {
+                loc.pause();
+                if (primaryDevice) pauseMut.mutate();
+              }}
+            >
+              Pause
+            </Button>
+            <Button
+              className="min-h-11"
+              variant="secondary"
+              size="sm"
+              disabled={startMut.isPending}
+              onClick={() => {
+                setSessionFeedback(null);
+                loc.startRecording();
+                if (primaryDevice) startMut.mutate(true);
+              }}
+            >
+              Record trip
+            </Button>
+            <Button
+              className="min-h-11"
+              variant="danger"
+              size="sm"
+              disabled={stopMut.isPending}
+              onClick={() => {
+                loc.stop();
+                if (primaryDevice) stopMut.mutate();
+              }}
+            >
+              Stop
+            </Button>
+            {devices.length === 0 ? (
+              <Button asChild variant="outline" size="sm" className="min-h-11">
+                <Link to={APP_ROUTES.enroll}>Enroll a device</Link>
+              </Button>
             ) : null}
+            <Button
+              className="min-h-11"
+              variant="secondary"
+              size="sm"
+              aria-expanded={mapSheetOpen}
+              onClick={() => setMapSheetOpen(!mapSheetOpen)}
+            >
+              Devices
+            </Button>
+          </div>
+        </div>
+
+        {loc.ackKind ? (
+          <p className="geo-mono mt-1 text-xs text-text-muted">
+            Last ack: {loc.ackKind === 'trip' ? 'trip (durable)' : loc.ackKind}
+          </p>
+        ) : null}
+        {loc.error && !showConsentBanner ? (
+          <p role="alert" aria-live="assertive" className="mt-1 text-xs text-critical">
+            {loc.error}
+          </p>
+        ) : null}
+        {loc.permission === 'denied' ? (
+          <p role="status" aria-live="polite" className="mt-1 text-xs text-warning">
+            Permission denied — enable location for this site.
+          </p>
+        ) : null}
+
+        {showConsentBanner ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mt-2 rounded-geo border border-warning/50 bg-bg/95 px-3 py-3 text-xs"
+          >
+            <p className="font-semibold text-warning">
+              Consent required ({requiredPurpose})
+            </p>
+            <p className="mt-1 text-text">
+              {requiredPurpose === 'trip_recording'
+                ? 'Trip recording is disabled. Enable trip_recording (and live_tracking) in Privacy settings before recording.'
+                : `Consent for ${requiredPurpose} is turned off. Enable ${requiredPurpose} in Privacy settings to continue.`}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button asChild size="sm" variant="secondary" className="min-h-11">
+                <Link to={APP_ROUTES.privacy}>Open Privacy settings</Link>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => {
+                  setSessionFeedback(null);
+                  loc.clearConsentDenied();
+                }}
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        ) : sessionFeedback ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mt-2 flex items-center justify-between gap-2 rounded-geo border border-critical/50 bg-bg/95 px-3 py-2 text-xs text-critical"
+          >
+            <p>{sessionFeedback.message}</p>
+            <button
+              type="button"
+              onClick={() => setSessionFeedback(null)}
+              className="min-h-11 min-w-11 shrink-0 rounded-geo text-text-muted hover:text-text"
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+
+        {liveStream.recentAlert ? (
+          <motion.div
+            key={liveStream.recentAlert.alert_id}
+            initial={suppressMotion ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            role="status"
+            aria-live="polite"
+            className={
+              liveStream.recentAlert.severity === 'critical'
+                ? 'mt-2 rounded-geo border border-critical/50 bg-bg/95 px-3 py-2.5 text-xs'
+                : 'mt-2 rounded-geo border border-accent/40 bg-bg/95 px-3 py-2.5 text-xs'
+            }
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-semibold text-text">
+                  {liveStream.recentAlert.title ??
+                    (liveStream.recentAlert.geofence_name
+                      ? `Alert: ${liveStream.recentAlert.geofence_name}`
+                      : `Alert (${liveStream.recentAlert.kind})`)}
+                </p>
+                <p className="mt-0.5 text-text-muted">
+                  {liveStream.recentAlert.kind} · {liveStream.recentAlert.severity}
+                  {liveStream.recentAlert.geofence_name
+                    ? ` · ${liveStream.recentAlert.geofence_name}`
+                    : ''}
+                </p>
+                <Link
+                  to={APP_ROUTES.alerts}
+                  className="mt-1 inline-block text-accent underline-offset-2 hover:underline"
+                >
+                  View alerts
+                </Link>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11 min-w-11 px-2"
+                onClick={liveStream.dismissAlert}
+                aria-label="Dismiss alert notification"
+              >
+                ×
+              </Button>
+            </div>
+          </motion.div>
+        ) : null}
+      </div>
+
+      {/* Main map canvas & five-state region */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <StateView
+          state={state}
+          loadingProps={{ className: 'p-6', rows: 8 }}
+          emptyProps={{
+            className: 'm-4 max-w-2xl p-6',
+            title: 'No live positions',
+            description:
+              'Start live tracking above or enroll a device to see live positions on the map.',
+          }}
+          errorProps={{
+            className: 'm-4',
+            description: isServiceUnavailable(liveQ.error)
+              ? 'Service unavailable. Try again shortly.'
+              : 'Map telemetry feed failed.',
+            onRetry: () => {
+              void liveQ.refetch();
+              void devicesQ.refetch();
+            },
+          }}
+          partialProps={{
+            className: 'absolute left-3 right-3 top-3 z-20',
+            description: 'Showing browser and/or partial API fixes. Some feeds failed.',
+          }}
+        >
+          {(state === 'active' || state === 'partial') && (
             <LazyMapView
               ref={mapRef}
               className="absolute inset-0"
-              style={{ minHeight: 0 }}
               center={[lon, lat]}
               zoom={hasAnyFix ? 12 : 2}
-              onReady={paint}
-            />
-            <MapLegend />
-          </div>
-
-          <Sheet open={mapSheetOpen} onOpenChange={setMapSheetOpen}>
-            {/* Stay below the action dock so Start live is not covered. */}
-            <SheetContent
-              side="bottom"
-              className="overflow-y-auto lg:left-auto lg:right-0 lg:w-[24rem] lg:rounded-none"
-              style={{
-                maxHeight: sheetMaxPx == null ? 'min(18rem, 40dvh)' : `${sheetMaxPx}px`,
+              onReady={(map) => {
+                syncMapLayers(map);
+                setMapReadyTick((t) => t + 1);
               }}
-            >
-              <SheetTitle>Tracked devices</SheetTitle>
-              <SheetDescription>
-                Browser agents cannot background-track like native apps. Use Android/iOS agents for that.
-              </SheetDescription>
-              <ul className="mt-4 space-y-2">
-                {deviceRows.map(({ device: d, live }) => (
-                  <li
-                    key={d.id}
-                    className="flex min-h-11 items-center justify-between rounded-geo border border-border bg-surface-elevated px-3 py-2 text-sm"
-                  >
-                    <div>
-                      <p className="font-medium text-text">{d.label}</p>
-                      <p className="text-xs text-text-muted">
-                        {d.status}
-                        {live ? ` · ${live.stale ? 'stale' : 'live'}` : ' · no live fix'}
-                      </p>
-                    </div>
-                    <span className="geo-mono text-xs text-accent">
-                      {live?.accuracy_m != null ? `±${Math.round(live.accuracy_m)}m` : '—'}
-                    </span>
-                  </li>
-                ))}
-                {deviceRows.length === 0 ? (
-                  <li className="text-sm text-text-muted">No enrolled devices yet.</li>
-                ) : null}
-              </ul>
-            </SheetContent>
-          </Sheet>
+            />
+          )}
+        </StateView>
+
+        {/* Bottom-start contrast-safe Map Legend */}
+        <aside
+          aria-label="Map legend"
+          className="pointer-events-auto absolute bottom-3 left-3 z-10 max-w-[calc(100%-8.5rem)] rounded-geo border border-border bg-surface/95 px-3 py-2 text-xs text-text shadow-float backdrop-blur"
+        >
+          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <li className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: 'var(--accent-2)' }}
+                aria-hidden
+              />
+              <span>Live</span>
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: 'var(--text-muted)' }}
+                aria-hidden
+              />
+              <span>Stale</span>
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-3 w-3 shrink-0 rounded-full border"
+                style={{
+                  borderColor: 'var(--accent)',
+                  backgroundColor: 'color-mix(in srgb, var(--accent) 20%, transparent)',
+                }}
+                aria-hidden
+              />
+              <span>Accuracy</span>
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-3 w-3 shrink-0 rounded-sm border-2"
+                style={{ borderColor: 'var(--accent)' }}
+                aria-hidden
+              />
+              <span>Geofence</span>
+            </li>
+          </ul>
+        </aside>
+
+        {/* Named keyboard-accessible map controls in tab order */}
+        <div
+          role="group"
+          aria-label="Map controls"
+          className={
+            mapSheetOpen
+              ? 'pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-2 lg:right-[23rem]'
+              : 'pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-2'
+          }
+        >
+          <Button
+            className="pointer-events-auto min-h-11 shadow-float"
+            variant="secondary"
+            size="sm"
+            onClick={() => mapRef.current?.getMap?.()?.zoomIn()}
+          >
+            Zoom in
+          </Button>
+          <Button
+            className="pointer-events-auto min-h-11 shadow-float"
+            variant="secondary"
+            size="sm"
+            onClick={() => mapRef.current?.getMap?.()?.zoomOut()}
+          >
+            Zoom out
+          </Button>
+          <Button
+            className="pointer-events-auto min-h-11 shadow-float"
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              const map = mapRef.current?.getMap?.();
+              const targetZoom = hasAnyFix ? 14 : 2;
+              if (map) {
+                map.flyTo({ center: [lon, lat], zoom: targetZoom, essential: true });
+              } else {
+                mapRef.current?.flyTo([lon, lat], targetZoom);
+              }
+            }}
+          >
+            Recenter
+          </Button>
         </div>
-      ) : null}
+      </div>
+
+      {/* Non-modal Devices sheet: visible Close button + Escape dismissal, never overlaps tracking controls */}
+      <Sheet modal={false} open={mapSheetOpen} onOpenChange={setMapSheetOpen}>
+        <SheetContent
+          side="bottom"
+          className="max-h-[42dvh] lg:inset-y-0 lg:left-auto lg:right-0 lg:top-0 lg:max-h-none lg:w-[22rem] lg:rounded-none lg:border-l lg:border-t-0"
+        >
+          <SheetTitle>Tracked devices</SheetTitle>
+          <SheetDescription>
+            Browser agents cannot background-track like native apps. Use Android/iOS agents for
+            that.
+          </SheetDescription>
+          <ul className="mt-4 space-y-2">
+            {deviceRows.map(({ device: d, live }) => (
+              <li
+                key={d.id}
+                className="flex min-h-11 items-center justify-between rounded-geo border border-border bg-surface-elevated px-3 py-2 text-sm"
+              >
+                <div>
+                  <p className="font-medium text-text">{d.label}</p>
+                  <p className="text-xs text-text-muted">
+                    {d.status}
+                    {live ? ` · ${live.stale ? 'stale' : 'live'}` : ' · no live fix'}
+                  </p>
+                </div>
+                <span className="geo-mono text-xs text-accent">
+                  {live?.accuracy_m != null ? `±${Math.round(live.accuracy_m)}m` : '—'}
+                </span>
+              </li>
+            ))}
+            {deviceRows.length === 0 ? (
+              <li className="space-y-2 text-sm text-text-muted">
+                <p>No enrolled devices yet.</p>
+                <Button asChild size="sm" variant="secondary" className="min-h-11">
+                  <Link to={APP_ROUTES.enroll}>Enroll a device</Link>
+                </Button>
+              </li>
+            ) : null}
+          </ul>
+        </SheetContent>
+      </Sheet>
 
       {showSwitcher ? <StateSwitcher value={state} onChange={setState} /> : null}
     </div>

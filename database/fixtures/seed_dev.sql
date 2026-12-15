@@ -6,12 +6,13 @@
 
 SET app.current_owner_id = '00000000-0000-4000-8000-000000000001';
 
-INSERT INTO owners (id, display_name, email, bootstrap_used)
+INSERT INTO owners (id, display_name, email, bootstrap_used, bootstrap_completed_at)
 VALUES (
   '00000000-0000-4000-8000-000000000001',
   'Dev Owner',
   'dev-owner@example.local',
-  TRUE
+  TRUE,
+  now()
 )
 ON CONFLICT (id) DO NOTHING;
 
@@ -38,6 +39,16 @@ VALUES (
   now()
 )
 ON CONFLICT (owner_id, device_id, scope) DO NOTHING;
+
+INSERT INTO consents (owner_id, device_id, scope, granted, granted_at)
+VALUES (
+  '00000000-0000-4000-8000-000000000001',
+  NULL,
+  'live_tracking',
+  TRUE,
+  now()
+)
+ON CONFLICT (owner_id, scope) WHERE device_id IS NULL DO NOTHING;
 
 INSERT INTO geofences (id, owner_id, name, shape, center, radius_m, active)
 VALUES (

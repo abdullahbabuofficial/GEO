@@ -1,15 +1,16 @@
+import { SamplePreviewBanner } from '../components/SamplePreviewBanner';
 import { AdminDemoPage } from './AdminDemoPage';
 
 export function MetricsPage() {
   return (
     <AdminDemoPage
       title="Metrics"
-      description="Scaffold sample figures only — not live Prometheus data. Wire to /admin/metrics when dashboards ship."
+      description="Preview of operational ingest and delivery metrics."
     >
-      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
+      <SamplePreviewBanner detail="Figures below are static preview placeholders, not live ingest or error rates." />
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          ['Ingest p95', '180ms'],
+          ['Ingest p95', '180 ms'],
           ['Updates/s', '12'],
           ['Error rate', '0.0%'],
         ].map(([k, v]) => (

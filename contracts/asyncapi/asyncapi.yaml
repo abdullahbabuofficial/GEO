@@ -10,6 +10,10 @@ info:
       the point into Redis (TTL ≤ 90s). This is **not** a durability guarantee.
     - **Trip ack** (`telemetry.ack` with `kind: trip`): sent **only after** the point
       has been **durably committed** to Postgres/Timescale (`trip_points`).
+    - During the UX-3 transitional period, `TelemetryAck` emits canonical fields
+      (`type`, `kind`, `device_id`, `seq`, `server_time`, `trip_id?`) alongside
+      deprecated legacy fields (`ok`, `mode`, `message`, `error`) scheduled for
+      removal in the next release.
 
     Live coordinates must never be treated as durable history.
   license:
@@ -22,19 +26,24 @@ servers:
     host: localhost:8443
     protocol: wss
     description: Local Nginx TLS termination
+    security:
+      - $ref: "#/components/securitySchemes/sessionCookie"
   relative:
     host: "{host}"
     protocol: wss
     variables:
       host:
         default: localhost:8443
+    security:
+      - $ref: "#/components/securitySchemes/sessionCookie"
 
 channels:
   wsTelemetry:
     address: /ws/v1/telemetry
     description: |
-      Device → ingest-gateway. Authenticate with device credential
-      (query token or first-message auth frame — implementation detail).
+      Device → ingest-gateway. Authenticate on WebSocket upgrade with device HMAC
+      headers (`X-Device-Id`, `X-Device-Session`, `X-Device-Timestamp`, `X-Device-Signature`)
+      and per-frame HMAC fields (`timestamp`, `signature`) per WP-06.
     messages:
       telemetryPoint:
         $ref: "#/components/messages/TelemetryPointMessage"
@@ -47,7 +56,10 @@ channels:
     address: /ws/v1/live
     description: |
       Owner browser ← ingest-gateway/core fan-out of volatile live updates and
-      optional alert pings. Requires owner session.
+      optional alert pings. Requires authenticated owner session cookie
+      (`geo_session` or `__Host-geo_session` in HTTPS production) sent on the
+      WebSocket HTTP upgrade `Cookie` header. Delivers `live.hello` on connect,
+      followed by `live.update` and `alert.event` payloads.
     messages:
       liveUpdate:
         $ref: "#/components/messages/LiveUpdateMessage"
@@ -78,13 +90,22 @@ operations:
     action: receive
     channel:
       $ref: "#/channels/wsLive"
-    summary: Owner receives live map updates
+    summary: Owner receives live.hello, live.update, and alert.event payloads
     messages:
       - $ref: "#/channels/wsLive/messages/liveHello"
       - $ref: "#/channels/wsLive/messages/liveUpdate"
       - $ref: "#/channels/wsLive/messages/alertEvent"
 
 components:
+  securitySchemes:
+    sessionCookie:
+      type: httpApiKey
+      name: geo_session
+      in: cookie
+      description: |
+        Owner browser session cookie (`geo_session`, or `__Host-geo_session` in HTTPS production)
+        required on `/ws/v1/live` upgrade requests.
+
   messages:
     TelemetryPointMessage:
       name: TelemetryPoint
@@ -131,6 +152,11 @@ components:
   schemas:
     TelemetryAck:
       type: object
+      description: |
+        Dual-field transitional acknowledgement emitted by ingest-gateway (UX-3).
+        Canonical clients should read `type`, `kind`, `device_id`, `seq`, `server_time`,
+        and `trip_id`. Legacy fields (`ok`, `mode`, `message`, `error`) are deprecated
+        and scheduled for removal in the next release.
       additionalProperties: false
       required: [type, kind, device_id, seq, server_time]
       properties:
@@ -158,6 +184,23 @@ components:
           format: date-time
         idempotency_key:
           type: string
+        ok:
+          type: boolean
+          deprecated: true
+          description: Deprecated legacy field (scheduled for removal in the next release). True when the frame was accepted.
+        mode:
+          type: string
+          enum: [volatile, durable, cleared]
+          deprecated: true
+          description: Deprecated legacy field (scheduled for removal in the next release). Maps to `kind` (`volatile` -> `live`, `durable` -> `trip`).
+        message:
+          type: string
+          deprecated: true
+          description: Deprecated legacy human-readable status message (scheduled for removal in the next release).
+        error:
+          type: string
+          deprecated: true
+          description: Deprecated legacy error code (scheduled for removal in the next release). Canonical errors use `telemetry.error`.
       allOf:
         - if:
             properties:
@@ -194,6 +237,7 @@ components:
 
     LiveHello:
       type: object
+      description: Initial handshake frame sent immediately after owner session cookie auth succeeds on `/ws/v1/live`.
       additionalProperties: false
       required: [type, server_time, ttl_seconds]
       properties:
@@ -213,6 +257,7 @@ components:
 
     AlertEvent:
       type: object
+      description: Lightweight alert notification pushed on `/ws/v1/live` for the authenticated owner.
       additionalProperties: false
       required: [type, alert_id, kind, severity, title, created_at]
       properties:

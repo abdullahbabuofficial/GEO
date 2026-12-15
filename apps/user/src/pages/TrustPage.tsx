@@ -74,8 +74,8 @@ export function TrustPage() {
               ) : (
                 <p className="mt-2 text-sm text-text-muted">
                   {live
-                    ? `Live fix ±${live.accuracy_m != null ? Math.round(live.accuracy_m) : '—'}m · stale=${live.stale}`
-                    : 'No embedded trust assessment from core-api yet.'}
+                    ? `Live fix ±${live.accuracy_m != null ? Math.round(live.accuracy_m) : '—'}m · ${live.stale ? 'stale' : 'live'}`
+                    : 'No trust assessment available yet.'}
                 </p>
               )}
               <p className="mt-2 text-xs text-warning">
@@ -86,7 +86,7 @@ export function TrustPage() {
         })}
         {withTrust.length === 0 && devices.length > 0 ? (
           <li className="text-sm text-text-muted">
-            Advisory trust payloads are optional on devices until confidence service embeds them.
+            Trust assessments appear here once device evidence has been evaluated.
           </li>
         ) : null}
       </ul>

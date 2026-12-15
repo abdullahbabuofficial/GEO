@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-func testServer(t *testing.T, secret string) *Server {
+func testServer(t *testing.T, secret string) (*Server, *MemoryEvidenceStore) {
 	t.Helper()
 	cfg := Config{
 		Addr:          ":0",
@@ -22,18 +25,15 @@ func testServer(t *testing.T, secret string) *Server {
 		DedupTTL:      time.Hour,
 	}
 	log := slog.Default()
-	provider := ProviderStub{} // webhook tests do not need a live provider
-	// Use simulator mode label via cfg — override provider for status clarity.
-	_ = provider
 	sim := NewSimulatorAdapter(cfg.SimulatorURL, "id", "secret")
 	deduper := NewMemoryEventDeduper(cfg.DedupTTL)
-	evidence := NewMemoryEvidenceSink(log)
+	evidence := NewMemoryEvidenceStore(log)
 	life := NewSubscriptionLifecycle(log, sim, 10)
-	return NewServer(cfg, log, sim, deduper, evidence, life)
+	return NewServer(cfg, log, sim, deduper, evidence, life), evidence
 }
 
 func TestWebhookAuthFailure(t *testing.T) {
-	srv := testServer(t, "correct-secret")
+	srv, _ := testServer(t, "correct-secret")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -67,7 +67,7 @@ func TestWebhookAuthFailure(t *testing.T) {
 
 func TestWebhookDedupDuplicateEventIDs(t *testing.T) {
 	secret := "dedup-secret"
-	srv := testServer(t, secret)
+	srv, evidence := testServer(t, secret)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -110,25 +110,159 @@ func TestWebhookDedupDuplicateEventIDs(t *testing.T) {
 	if out2["status"] != "duplicate" {
 		t.Fatalf("expected duplicate, got %v", out2)
 	}
+	if got := len(evidence.Snapshot()); got != 1 {
+		t.Fatalf("expected exactly 1 evidence item, got %d", got)
+	}
+}
+
+func TestWebhookDedupConcurrentIdenticalEventIDs(t *testing.T) {
+	secret := "concurrent-secret"
+	srv, evidence := testServer(t, secret)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	body := []byte(`{
+		"specversion":"1.0",
+		"id":"evt-race-99",
+		"type":"org.camaraproject.geofencing.v0.area-entered",
+		"source":"urn:geo-sentinel:camara-simulator",
+		"time":"2026-01-01T00:00:00Z",
+		"data":{"subscriptionId":"sub-race","mode":"simulated","device":{"phoneNumber":"+15550002222"}}
+	}`)
+	sig := signHMAC(secret, body)
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	results := make([]string, 2)
+	errs := make([]error, 2)
+
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			req, err := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(body))
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			req.Header.Set("Content-Type", "application/cloudevents+json")
+			req.Header.Set("X-Camara-Signature", sig)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				errs[idx] = errors.New("unexpected status " + resp.Status)
+				return
+			}
+			var out map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				errs[idx] = err
+				return
+			}
+			status, _ := out["status"].(string)
+			results[idx] = status
+		}(i)
+	}
+
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("goroutine %d failed: %v", i, err)
+		}
+	}
+
+	acceptedCount := 0
+	duplicateCount := 0
+	for _, st := range results {
+		switch st {
+		case "accepted":
+			acceptedCount++
+		case "duplicate":
+			duplicateCount++
+		default:
+			t.Fatalf("unexpected webhook status %q (all=%v)", st, results)
+		}
+	}
+	if acceptedCount != 1 || duplicateCount != 1 {
+		t.Fatalf("expected 1 accepted and 1 duplicate, got results=%v", results)
+	}
+	if got := len(evidence.Snapshot()); got != 1 {
+		t.Fatalf("expected exactly 1 stored evidence item, got %d", got)
+	}
+}
+
+func TestWebhookConsentRevoked(t *testing.T) {
+	secret := "consent-secret"
+	srv, evidence := testServer(t, secret)
+	srv.ConsentChecker = func(_ context.Context, _ string) (bool, error) {
+		return false, nil
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	body := []byte(`{
+		"specversion":"1.0",
+		"id":"evt-consent-denied-1",
+		"type":"org.camaraproject.geofencing.v0.area-entered",
+		"source":"urn:geo-sentinel:camara-simulator",
+		"data":{"subscriptionId":"sub-c1","mode":"simulated","device":{"phoneNumber":"+15550003333"}}
+	}`)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/cloudevents+json")
+	req.Header.Set("X-Camara-Signature", signHMAC(secret, body))
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("status=%d want 200 or 202", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	if strings.Contains(string(raw), "+15550003333") {
+		t.Fatalf("response leaked phoneNumber PII: %s", raw)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out["status"] != "consent_denied" {
+		t.Fatalf("status=%v want consent_denied", out["status"])
+	}
+	if out["accepted"] != false {
+		t.Fatalf("accepted=%v want false", out["accepted"])
+	}
+	if got := len(evidence.Snapshot()); got != 0 {
+		t.Fatalf("expected 0 accepted confidence evidence items when consent revoked, got %d", got)
+	}
+	rejected := evidence.RejectedSnapshot()
+	if len(rejected) != 1 || rejected[0].Accepted || rejected[0].RejectReason != "consent_denied" {
+		t.Fatalf("expected 1 rejected consent_denied record, got %+v", rejected)
+	}
 }
 
 func TestMemoryDeduperDirect(t *testing.T) {
 	d := NewMemoryEventDeduper(time.Minute)
-	dup, err := d.Exists(context.Background(), "abc")
-	if err != nil || dup {
-		t.Fatalf("first exists: dup=%v err=%v", dup, err)
+	claimed, err := d.TryClaim(context.Background(), ModeSimulator, "abc", "", nil)
+	if err != nil || !claimed {
+		t.Fatalf("first TryClaim: claimed=%v err=%v", claimed, err)
 	}
-	if err := d.Mark(context.Background(), "abc"); err != nil {
-		t.Fatal(err)
-	}
-	dup, err = d.Exists(context.Background(), "abc")
-	if err != nil || !dup {
-		t.Fatalf("second exists: dup=%v err=%v", dup, err)
+	claimed, err = d.TryClaim(context.Background(), ModeSimulator, "abc", "", nil)
+	if err != nil || claimed {
+		t.Fatalf("second TryClaim: claimed=%v err=%v", claimed, err)
 	}
 }
 
 func TestWebhookRejectsEmptySecret(t *testing.T) {
-	srv := testServer(t, "")
+	srv, _ := testServer(t, "")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -144,7 +278,7 @@ func TestWebhookRejectsEmptySecret(t *testing.T) {
 }
 
 func TestAdminRequiresToken(t *testing.T) {
-	srv := testServer(t, "s")
+	srv, _ := testServer(t, "s")
 	srv.cfg.AdminToken = "admin-secret"
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -172,7 +306,7 @@ func TestAdminRequiresToken(t *testing.T) {
 
 func TestSimulatorModeIgnoresPayloadProviderLabel(t *testing.T) {
 	secret := "sim-secret"
-	srv := testServer(t, secret)
+	srv, _ := testServer(t, secret)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -210,16 +344,65 @@ func TestTruncateIDShortSafe(t *testing.T) {
 	}
 }
 
-func TestHealthz(t *testing.T) {
-	srv := testServer(t, "s")
+func TestHealthzAndReadyz(t *testing.T) {
+	srv, _ := testServer(t, "s")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+
 	resp, err := http.Get(ts.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("healthz status=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("readyz status=%d want 200", resp.StatusCode)
+	}
+
+	// Readyz must fail closed when DB ping fails.
+	srv.ReadyCheck = func(context.Context) error {
+		return errors.New("db unreachable")
+	}
+	resp, err = http.Get(ts.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("readyz failing check status=%d want 503", resp.StatusCode)
+	}
+}
+
+func TestMetricsEndpoint(t *testing.T) {
+	srv, _ := testServer(t, "s")
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// Trigger at least one request so geo_http_requests_total is populated.
+	hResp, err := http.Get(ts.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hResp.Body.Close()
+
+	resp, err := http.Get(ts.URL + "/metrics")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d", resp.StatusCode)
+		t.Fatalf("metrics status=%d want 200", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "geo_http_requests_total") {
+		t.Fatalf("expected geo_http_requests_total in /metrics output:\n%s", body)
 	}
 }

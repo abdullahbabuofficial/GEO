@@ -55,17 +55,23 @@ export const APP_NAV = [
   { id: 'more', label: 'More', path: APP_ROUTES.more, icon: 'more' },
 ] as const;
 
-export const ADMIN_NAV = [
+export const ADMIN_LIVE_NAV = [
   { id: 'overview', label: 'Overview', path: ADMIN_ROUTES.home },
   { id: 'health', label: 'Health', path: ADMIN_ROUTES.health },
   { id: 'carriers', label: 'Carriers', path: ADMIN_ROUTES.carriers },
+  { id: 'audit', label: 'Audit', path: ADMIN_ROUTES.audit },
+] as const;
+
+export const ADMIN_SAMPLE_NAV = [
   { id: 'subscriptions', label: 'Subscriptions', path: ADMIN_ROUTES.subscriptions },
   { id: 'events', label: 'Events', path: ADMIN_ROUTES.events },
   { id: 'metrics', label: 'Metrics', path: ADMIN_ROUTES.metrics },
-  { id: 'audit', label: 'Audit', path: ADMIN_ROUTES.audit },
   { id: 'backups', label: 'Backups', path: ADMIN_ROUTES.backups },
   { id: 'config', label: 'Config', path: ADMIN_ROUTES.config },
 ] as const;
+
+/** Primary admin navigation renders live API-backed sections only. */
+export const ADMIN_NAV = [...ADMIN_LIVE_NAV] as const;
 
 export function deviceDetailPath(deviceId: string): string {
   return `/app/devices/${encodeURIComponent(deviceId)}`;

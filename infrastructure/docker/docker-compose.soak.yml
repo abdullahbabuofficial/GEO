@@ -10,19 +10,19 @@
 services:
   postgres:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   redis:
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   core-api:
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
   ingest-gateway:
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       # Hardcoded short TTL for soak Redis expiry checks (ignore .env 90s default).
       LIVE_LOCATION_TTL_SECONDS: "3"
@@ -30,11 +30,11 @@ services:
 
   camara-bridge:
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
 
   camara-simulator:
     ports:
-      - "8090:8090"
+      - "127.0.0.1:8090:8090"
 
   # Exclude TLS reverse proxy so host :8080 can bind core-api directly.
   nginx:
