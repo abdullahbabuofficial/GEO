@@ -3,12 +3,14 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -57,7 +59,7 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 				}
 			}
 			cw := &captureWriter{header: make(http.Header)}
-			ctx := auth.ContextWithTx(r.Context(), tx)
+			ctx := auth.ContextWithCommitHooks(auth.ContextWithTx(r.Context(), tx))
 			next.ServeHTTP(cw, r.WithContext(ctx))
 			if cw.status >= 500 {
 				cw.flush(w)
@@ -67,11 +69,20 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 			err = tx.Commit(cctx)
 			cancel()
 			if err != nil {
+				// A failed statement aborts the transaction. The handler already
+				// chose the client status (for example 409). Do not replace it
+				// with 503. A failed commit of a successful handler stays 503.
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == "25P02" {
+					cw.flush(w)
+					return
+				}
 				log.Printf("request transaction: commit failed")
 				writeServiceUnavailable(w)
 				return
 			}
 			committed = true
+			auth.RunAfterCommit(ctx)
 			cw.flush(w)
 		})
 	}

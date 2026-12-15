@@ -78,7 +78,7 @@ func (a *API) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	a.resources().PutGeofence(g)
+	auth.AfterCommit(r.Context(), func() { a.resources().PutGeofence(g) })
 	writeJSON(w, http.StatusCreated, g)
 }
 
@@ -164,7 +164,7 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	a.resources().PutGeofence(g)
+	auth.AfterCommit(r.Context(), func() { a.resources().PutGeofence(g) })
 	writeJSON(w, http.StatusOK, g)
 }
 
@@ -187,7 +187,7 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		writePersistError(w, err)
 		return
 	}
-	a.resources().DeleteGeofence(sess.OwnerID, id)
+	auth.AfterCommit(r.Context(), func() { a.resources().DeleteGeofence(sess.OwnerID, id) })
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -269,8 +269,6 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) error {
 	if a.DB == nil && auth.TxFromContext(ctx) == nil {
 		return nil
 	}
-	// Commit this write before the handler updates memory or returns 201.
-	ctx = auth.WithoutTx(ctx)
 	shape := "polygon"
 	var lat, lon, radius any
 	if g.Center != nil && g.RadiusM != nil {
@@ -317,7 +315,6 @@ func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) e
 	if a.DB == nil && auth.TxFromContext(ctx) == nil {
 		return nil
 	}
-	ctx = auth.WithoutTx(ctx)
 	return auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
 		_, err := q.Exec(ctx, `UPDATE geofences SET active = false, updated_at = now() WHERE id = $1::uuid`, id)
 		return err

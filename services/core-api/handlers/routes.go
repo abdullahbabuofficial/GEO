@@ -22,7 +22,8 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.CSRF)
-	r.Use(middleware.Session(authSvc))
+	// CORS before session and the request transaction so a 503 still has
+	// Access-Control-Allow-Origin. Preflight stops in the CORS handler.
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   authSvc.RPOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -30,7 +31,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	// After CORS so a database 503 still carries Access-Control-Allow-Origin.
+	r.Use(middleware.Session(authSvc))
 	r.Use(middleware.OwnerTransaction(api.DB))
 
 	r.Get("/healthz", api.Healthz)

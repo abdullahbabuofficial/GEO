@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,56 @@ import (
 )
 
 type txCtxKey struct{}
+
+type hookCtxKey struct{}
+
+type commitHooks struct {
+	mu  sync.Mutex
+	fns []func()
+}
+
+// ContextWithCommitHooks attaches a list of callbacks that run only after the
+// request transaction commits. Without this, AfterCommit runs immediately.
+func ContextWithCommitHooks(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Value(hookCtxKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, hookCtxKey{}, &commitHooks{})
+}
+
+// AfterCommit runs fn after the request transaction commits. If the request
+// has no transaction, fn runs immediately.
+func AfterCommit(ctx context.Context, fn func()) {
+	if fn == nil {
+		return
+	}
+	h, _ := ctx.Value(hookCtxKey{}).(*commitHooks)
+	if h == nil {
+		fn()
+		return
+	}
+	h.mu.Lock()
+	h.fns = append(h.fns, fn)
+	h.mu.Unlock()
+}
+
+// RunAfterCommit runs callbacks registered with AfterCommit.
+func RunAfterCommit(ctx context.Context) {
+	h, _ := ctx.Value(hookCtxKey{}).(*commitHooks)
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	fns := h.fns
+	h.fns = nil
+	h.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
 
 // Querier is the subset of pgx used inside an owner-scoped transaction.
 type Querier interface {
@@ -29,15 +80,6 @@ func ContextWithTx(ctx context.Context, tx pgx.Tx) context.Context {
 		return ctx
 	}
 	return context.WithValue(ctx, txCtxKey{}, tx)
-}
-
-// WithoutTx returns a context that will not reuse a request transaction.
-// Callers that must commit before updating process memory use it.
-func WithoutTx(ctx context.Context) context.Context {
-	if ctx == nil {
-		return context.Background()
-	}
-	return context.WithValue(ctx, txCtxKey{}, pgx.Tx(nil))
 }
 
 // TxFromContext returns the request transaction, or nil.
