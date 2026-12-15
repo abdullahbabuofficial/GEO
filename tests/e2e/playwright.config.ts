@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const viewports = [
   { name: "mobile-320", width: 320, height: 568 },
+  { name: "mobile-360", width: 360, height: 800 },
   { name: "mobile-375", width: 375, height: 667 },
   { name: "tablet-768", width: 768, height: 1024 },
   { name: "laptop-1280", width: 1280, height: 800 },

@@ -6,6 +6,8 @@ import { ADMIN_ROUTES, resolvePublicLoginURL } from '@geo/config';
 import { Button, StateView } from '@geo/ui';
 import { useAdminStore } from '../store/adminStore';
 
+const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+
 function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = '';
@@ -44,12 +46,17 @@ function toRequestOptions(options: Record<string, unknown>): PublicKeyCredential
 
 async function runWebAuthn(options: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (typeof window === 'undefined' || !window.PublicKeyCredential || !options.challenge) {
-    throw new Error('This browser cannot use a passkey.');
+    throw new Error(PASSKEY_INCOMPLETE);
   }
-  const cred = (await navigator.credentials.get({
-    publicKey: toRequestOptions(options),
-  })) as PublicKeyCredential | null;
-  if (!cred) throw new Error('Passkey step-up was cancelled.');
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.get({
+      publicKey: toRequestOptions(options),
+    })) as PublicKeyCredential | null;
+  } catch {
+    throw new Error(PASSKEY_INCOMPLETE);
+  }
+  if (!cred) throw new Error(PASSKEY_INCOMPLETE);
   const assertion = cred.response as AuthenticatorAssertionResponse;
   return {
     id: cred.id,
@@ -102,7 +109,7 @@ export function StepUpPage() {
           ? `${err.message}${err.code ? ` (${err.code})` : ''}`
           : err instanceof Error
             ? err.message
-            : 'Step-up failed',
+            : PASSKEY_INCOMPLETE,
       );
     },
   });
@@ -126,12 +133,14 @@ export function StepUpPage() {
             stepUpMut.mutate();
           }}
         >
-          {stepUpMut.isPending ? 'Verifying…' : 'Verify with passkey'}
+          {stepUpMut.isPending ? 'Waiting for passkey…' : 'Verify with passkey'}
         </Button>
         {status ? <p className="mt-3 text-sm text-text-muted">{status}</p> : null}
         {error ? (
           <div className="mt-3 space-y-2">
-            <p className="text-sm text-critical">{error}</p>
+            <p role="alert" className="text-sm text-critical">
+              {error}
+            </p>
             <a className="text-sm text-accent underline-offset-2 hover:underline" href={resolvePublicLoginURL()}>
               Open passkey sign-in
             </a>

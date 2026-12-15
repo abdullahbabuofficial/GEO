@@ -16,6 +16,8 @@ import { PUBLIC_ROUTES } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
+const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+
 const schema = z.object({
   bootstrapToken: z.string().min(8, 'Bootstrap token required'),
   displayName: z.string().min(2),
@@ -44,27 +46,32 @@ function base64URLToBuffer(value: string): ArrayBuffer {
 
 async function createPasskey(displayName: string): Promise<{ ceremony_id: string; attestation: AuthAttestation }> {
   if (typeof window === 'undefined' || !window.PublicKeyCredential) {
-    throw new Error('This browser cannot create a passkey.');
+    throw new Error(PASSKEY_INCOMPLETE);
   }
   const options = await api.auth.setupOptions({ display_name: displayName });
-  const cred = (await navigator.credentials.create({
-    publicKey: {
-      challenge: base64URLToBuffer(options.challenge),
-      rp: { name: options.rp.name, id: options.rp.id },
-      user: {
-        id: base64URLToBuffer(options.user.id),
-        name: options.user.name,
-        displayName: options.user.displayName,
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge: base64URLToBuffer(options.challenge),
+        rp: { name: options.rp.name, id: options.rp.id },
+        user: {
+          id: base64URLToBuffer(options.user.id),
+          name: options.user.name,
+          displayName: options.user.displayName,
+        },
+        pubKeyCredParams: options.pubKeyCredParams.map((param) => ({
+          type: 'public-key' as const,
+          alg: param.alg,
+        })),
+        timeout: options.timeout,
+        attestation: (options.attestation as AttestationConveyancePreference | undefined) ?? 'none',
       },
-      pubKeyCredParams: options.pubKeyCredParams.map((param) => ({
-        type: 'public-key' as const,
-        alg: param.alg,
-      })),
-      timeout: options.timeout,
-      attestation: (options.attestation as AttestationConveyancePreference | undefined) ?? 'none',
-    },
-  })) as PublicKeyCredential | null;
-  if (!cred) throw new Error('Passkey creation was cancelled.');
+    })) as PublicKeyCredential | null;
+  } catch {
+    throw new Error(PASSKEY_INCOMPLETE);
+  }
+  if (!cred) throw new Error(PASSKEY_INCOMPLETE);
   const response = cred.response as AuthenticatorAttestationResponse;
   return {
     ceremony_id: options.ceremonyId,
@@ -121,7 +128,13 @@ export function SetupPage() {
         setSubmitError(null);
         return;
       }
-      setSubmitError(isApiClientError(err) ? err.message : 'Setup failed');
+      setSubmitError(
+        isApiClientError(err)
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : PASSKEY_INCOMPLETE,
+      );
     },
   });
 
@@ -199,14 +212,17 @@ export function SetupPage() {
               {...register('displayName')}
             />
           </label>
-          {submitError ? <p className="text-sm text-critical">{submitError}</p> : null}
+          {submitError ? (
+            <p role="alert" className="text-sm text-critical">
+              {submitError}
+            </p>
+          ) : null}
           <Button type="submit" disabled={setupMut.isPending}>
             {setupMut.isPending ? 'Creating…' : 'Create owner & register passkey'}
           </Button>
           <p className="text-xs text-text-muted">
-            Posts to <span className="font-mono">POST /api/v1/auth/setup/options</span> then{' '}
-            <span className="font-mono">/setup</span> with the passkey attestation. A raw public key
-            is rejected.
+            Register a passkey on this device. If the prompt is dismissed, setup stays on this page
+            and nothing is saved.
           </p>
         </form>
       )}

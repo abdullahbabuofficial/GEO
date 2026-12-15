@@ -6,6 +6,8 @@ import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
+const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
+
 function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = '';
@@ -42,15 +44,20 @@ function toRequestOptions(options: Record<string, unknown>): PublicKeyCredential
   };
 }
 
-/** WebAuthn get(). A missing authenticator is an error; a scaffold assertion is not sent. */
+/** WebAuthn get(). A missing, dismissed, or thrown ceremony does not invent an assertion. */
 async function runWebAuthn(options: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (typeof window === 'undefined' || !window.PublicKeyCredential || !options.challenge) {
-    throw new Error('This browser cannot use a passkey.');
+    throw new Error(PASSKEY_INCOMPLETE);
   }
-  const cred = (await navigator.credentials.get({
-    publicKey: toRequestOptions(options),
-  })) as PublicKeyCredential | null;
-  if (!cred) throw new Error('Passkey sign-in was cancelled.');
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.get({
+      publicKey: toRequestOptions(options),
+    })) as PublicKeyCredential | null;
+  } catch {
+    throw new Error(PASSKEY_INCOMPLETE);
+  }
+  if (!cred) throw new Error(PASSKEY_INCOMPLETE);
   const assertion = cred.response as AuthenticatorAssertionResponse;
   return {
     id: cred.id,
@@ -90,7 +97,9 @@ export function LoginPage() {
       setError(
         isApiClientError(err)
           ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-          : 'Passkey sign-in failed',
+          : err instanceof Error
+            ? err.message
+            : PASSKEY_INCOMPLETE,
       );
     },
   });
@@ -110,15 +119,14 @@ export function LoginPage() {
           loginMut.mutate();
         }}
       >
-        {loginMut.isPending ? 'Signing in…' : 'Continue with passkey'}
+        {loginMut.isPending ? 'Waiting for passkey…' : 'Continue with passkey'}
       </Button>
       {status ? <p className="mt-3 text-sm text-text-muted">{status}</p> : null}
-      {error ? <p className="mt-3 text-sm text-critical">{error}</p> : null}
-      <p className="mt-4 text-sm text-text-muted">
-        Calls <span className="font-mono">/api/v1/auth/login/options</span> then{' '}
-        <span className="font-mono">/verify</span> with the passkey assertion. A ceremony id alone
-        is rejected.
-      </p>
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-critical">
+          {error}
+        </p>
+      ) : null}
       <p className="mt-4 text-sm text-text-muted">
         Lost access?{' '}
         <Link className="text-accent underline-offset-2 hover:underline" to={PUBLIC_ROUTES.recovery}>
