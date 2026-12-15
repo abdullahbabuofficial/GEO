@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -71,14 +72,7 @@ func TestWebhookDedupDuplicateEventIDs(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	body := []byte(`{
-		"specversion":"1.0",
-		"id":"evt-dup-42",
-		"type":"org.camaraproject.geofencing.v0.area-entered",
-		"source":"urn:geo-sentinel:camara-simulator",
-		"time":"2026-01-01T00:00:00Z",
-		"data":{"subscriptionId":"sub-1","mode":"simulated","device":{"phoneNumber":"+15550001111"}}
-	}`)
+	body := freshWebhookBody("evt-dup-42", `"subscriptionId":"sub-1","mode":"simulated","device":{"phoneNumber":"+15550001111"}`)
 	sig := signHMAC(secret, body)
 
 	post := func() (int, map[string]any) {
@@ -176,13 +170,7 @@ func TestSimulatorModeIgnoresPayloadProviderLabel(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	body := []byte(`{
-		"specversion":"1.0",
-		"id":"evt-sim-1",
-		"type":"org.camaraproject.geofencing.v0.area-entered",
-		"source":"test",
-		"data":{"mode":"provider","device":{"phoneNumber":"+15550001111"}}
-	}`)
+	body := freshWebhookBody("evt-sim-1", `"mode":"provider","device":{"phoneNumber":"+15550001111"}`)
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/cloudevents+json")
 	req.Header.Set("X-Camara-Signature", signHMAC(secret, body))
@@ -199,6 +187,67 @@ func TestSimulatorModeIgnoresPayloadProviderLabel(t *testing.T) {
 	if out["mode"] != "simulated" {
 		t.Fatalf("expected simulated mode, got %v", out["mode"])
 	}
+}
+
+func TestWebhookRejectsStaleAndDuplicateReplay(t *testing.T) {
+	secret := "stale-secret"
+	srv := testServer(t, secret)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	stale := []byte(`{
+		"specversion":"1.0",
+		"id":"evt-stale",
+		"type":"org.camaraproject.geofencing.v0.area-entered",
+		"source":"test",
+		"time":"2020-01-01T00:00:00Z",
+		"data":{"mode":"simulated"}
+	}`)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(stale))
+	req.Header.Set("Content-Type", "application/cloudevents+json")
+	req.Header.Set("X-Camara-Signature", signHMAC(secret, stale))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || !bytes.Contains(raw, []byte("stale_event")) {
+		t.Fatalf("stale status=%d body=%s", resp.StatusCode, raw)
+	}
+
+	// A signed replay of an already-accepted fresh event is idempotent.
+	body := freshWebhookBody("evt-replay", `"mode":"simulated"`)
+	sig := signHMAC(secret, body)
+	post := func() (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(body))
+		req.Header.Set("X-Camara-Signature", sig)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	if code, raw := post(); code != http.StatusOK || !bytes.Contains([]byte(raw), []byte("accepted")) {
+		t.Fatalf("first replay window status=%d body=%s", code, raw)
+	}
+	if code, raw := post(); code != http.StatusOK || !bytes.Contains([]byte(raw), []byte("duplicate")) {
+		t.Fatalf("duplicate status=%d body=%s", code, raw)
+	}
+}
+
+func freshWebhookBody(id, dataFields string) []byte {
+	now := time.Now().UTC().Format(time.RFC3339)
+	return []byte(fmt.Sprintf(`{
+		"specversion":"1.0",
+		"id":%q,
+		"type":"org.camaraproject.geofencing.v0.area-entered",
+		"source":"urn:geo-sentinel:camara-simulator",
+		"time":%q,
+		"data":{%s}
+	}`, id, now, dataFields))
 }
 
 func TestTruncateIDShortSafe(t *testing.T) {

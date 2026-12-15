@@ -10,7 +10,8 @@ x-go-service: &go-service
   restart: unless-stopped
   # Optional local env (copy .env.example → .env). Missing file is OK for `compose config`.
   environment: &go-env
-    DATABASE_URL: postgres://${POSTGRES_USER:-geo}:${POSTGRES_PASSWORD:-geo_dev_change_me}@postgres:5432/${POSTGRES_DB:-geo_sentinel}?sslmode=disable
+    # Services connect as geo_app (NOSUPERUSER NOBYPASSRLS). Migrations use DATABASE_URL from .env (superuser).
+    DATABASE_URL: postgres://geo_app:geo_app_dev_change_me@postgres:5432/${POSTGRES_DB:-geo_sentinel}?sslmode=disable
     REDIS_URL: redis://redis:6379/0
     LIVE_LOCATION_TTL_SECONDS: ${LIVE_LOCATION_TTL_SECONDS:-90}
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}

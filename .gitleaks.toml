@@ -1,0 +1,8 @@
+title = "GEO Sentinel"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic tokens in the redaction unit test, not credentials"
+paths = ['''(?:^|/)internal/privacy/privacy_test\.go$''']

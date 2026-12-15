@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, deriveViewState } from '@geo/api-client';
+import { api, deriveViewState, isSimulatedLivePoint } from '@geo/api-client';
 import {
   Button,
   Sheet,
@@ -91,6 +91,7 @@ export function MapPage() {
   });
 
   const remote = livePoints[0];
+  const simulatedLive = livePoints.some((p) => isSimulatedLivePoint(p));
   const lon = loc.fix?.longitude ?? remote?.longitude ?? 0;
   const lat = loc.fix?.latitude ?? remote?.latitude ?? 20;
   const accuracy = loc.fix?.accuracy ?? remote?.accuracy_m ?? 50;
@@ -189,6 +190,11 @@ export function MapPage() {
           <div className="pointer-events-auto rounded-geo border border-border bg-surface/90 px-3 py-2 text-xs shadow-float backdrop-blur">
             <p className="font-medium text-text">Live layer · {loc.mode}</p>
             <p className="text-text-muted">TTL ≤ 90s · volatile · browser foreground only</p>
+            {simulatedLive ? (
+              <p className="mt-1 font-medium text-warning" data-testid="simulated-badge">
+                Simulated
+              </p>
+            ) : null}
             {loc.fix ? (
               <p className="geo-mono mt-1 text-accent">±{Math.round(loc.fix.accuracy)}m (this device)</p>
             ) : null}

@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const schemaTable = "schema_migrations"
@@ -81,6 +83,19 @@ func main() {
 				fatal("read %s: %v", name, err)
 			}
 			fmt.Printf("apply %s ...\n", name)
+			if strings.Contains(string(body), "-- migrate:no-transaction") {
+				if err := execAutocommit(ctx, conn, string(body)); err != nil {
+					fatal("exec %s: %v", name, err)
+				}
+				if _, err := conn.Exec(ctx,
+					`INSERT INTO schema_migrations (filename, applied_at) VALUES ($1, now())`,
+					name,
+				); err != nil {
+					fatal("record %s: %v", name, err)
+				}
+				fmt.Printf("ok    %s\n", name)
+				continue
+			}
 			tx, err := conn.Begin(ctx)
 			if err != nil {
 				fatal("begin: %v", err)
@@ -105,6 +120,47 @@ func main() {
 	default:
 		fatal("unknown command %q (want up|status)", cmd)
 	}
+}
+
+// execAutocommit runs each statement in its own implicit transaction.
+// Required for CREATE ROLE, which PostgreSQL rejects inside a transaction block.
+func execAutocommit(ctx context.Context, conn *pgx.Conn, body string) error {
+	for _, stmt := range splitSQL(body) {
+		if _, err := conn.Exec(ctx, stmt); err != nil {
+			var pgErr *pgconn.PgError
+			if strings.Contains(strings.ToUpper(stmt), "CREATE ROLE") && errors.As(err, &pgErr) && pgErr.Code == "42710" {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func splitSQL(body string) []string {
+	var stmts []string
+	var b strings.Builder
+	for _, line := range strings.Split(body, "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "--") {
+			continue
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+		if strings.HasSuffix(trim, ";") {
+			stmt := strings.TrimSpace(b.String())
+			stmt = strings.TrimSuffix(stmt, ";")
+			stmt = strings.TrimSpace(stmt)
+			if stmt != "" {
+				stmts = append(stmts, stmt)
+			}
+			b.Reset()
+		}
+	}
+	if tail := strings.TrimSpace(b.String()); tail != "" {
+		stmts = append(stmts, strings.TrimSuffix(tail, ";"))
+	}
+	return stmts
 }
 
 func ensureMigrationsTable(ctx context.Context, conn *pgx.Conn) error {

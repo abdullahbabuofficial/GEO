@@ -7,7 +7,8 @@ import (
 )
 
 func TestRedactString_LatLonMSISDNToken(t *testing.T) {
-	in := `device lat=51.5074 lon=-0.1278 msisdn=+447700900123 token=eyJhbGciOiJIUzI1NiJ9.abc authorization=Bearer supersecret`
+	// Synthetic fixture for the redactor. Not a credential.
+	in := `device lat=51.5074 lon=-0.1278 msisdn=+447700900123 token=eyJhbGciOiJIUzI1NiJ9.abc authorization=Bearer supersecret` // gitleaks:allow
 	out := RedactString(in)
 
 	if strings.Contains(out, "51.5074") || strings.Contains(out, "-0.1278") {

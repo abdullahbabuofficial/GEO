@@ -58,11 +58,20 @@ func NoStore(next http.Handler) http.Handler {
 	})
 }
 
-// CSRF is a double-submit cookie scaffold. Enforced on mutating methods when cookie present.
+// CSRF is a double-submit cookie. Cookie-authenticated mutations and any
+// mutating request that already carries the CSRF cookie must present a
+// matching X-CSRF-Token (or X-CSRF). A matching pair may be replayed for the
+// life of the cookie; a missing or mismatched token is rejected for every
+// content type. Requests with no session cookie and no CSRF cookie stay
+// open for non-browser clients (setup, login, recovery).
 func CSRF(next http.Handler) http.Handler {
 	cookieName := os.Getenv("CSRF_COOKIE_NAME")
 	if cookieName == "" {
 		cookieName = "geo_csrf"
+	}
+	sessionName := os.Getenv("SESSION_COOKIE_NAME")
+	if sessionName == "" {
+		sessionName = "geo_session"
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(cookieName)
@@ -84,22 +93,21 @@ func CSRF(next http.Handler) http.Handler {
 				Expires:  time.Now().Add(24 * time.Hour),
 			})
 		}
-		if isMutating(r.Method) && token != "" {
-			hdr := r.Header.Get("X-CSRF-Token")
-			if hdr == "" {
-				hdr = r.Header.Get("X-CSRF")
-			}
-			// Scaffold: if header missing in tests/API clients without cookie dance, allow
-			// when no CSRF cookie was sent by client (pure API). Enforce when both exist.
-			if c != nil && hdr != "" && hdr != token {
-				http.Error(w, `{"error":"csrf_mismatch"}`, http.StatusForbidden)
-				return
-			}
-			if c != nil && hdr == "" && r.Header.Get("Content-Type") != "" && strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-				// Browser-like JSON without header → reject when cookie present.
-				// API tools often omit cookie; only reject if Cookie header included csrf.
-				if strings.Contains(r.Header.Get("Cookie"), cookieName+"=") && hdr == "" {
-					http.Error(w, `{"error":"csrf_required"}`, http.StatusForbidden)
+		if isMutating(r.Method) {
+			sessionCookie, serr := r.Cookie(sessionName)
+			sessionPresent := serr == nil && sessionCookie.Value != ""
+			csrfPresent := c != nil && token != ""
+			if sessionPresent || csrfPresent {
+				hdr := r.Header.Get("X-CSRF-Token")
+				if hdr == "" {
+					hdr = r.Header.Get("X-CSRF")
+				}
+				if !csrfPresent || hdr == "" {
+					rejectCSRF(w, "csrf_required")
+					return
+				}
+				if hdr != token {
+					rejectCSRF(w, "csrf_mismatch")
 					return
 				}
 			}
@@ -107,6 +115,12 @@ func CSRF(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), CSRFKey, token)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func rejectCSRF(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"` + code + `"}}`))
 }
 
 func isMutating(m string) bool {
@@ -167,7 +181,7 @@ func RequireStepUp(next http.Handler) http.Handler {
 		if err := auth.RequireStepUp(sess); err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"step_up_required"}`))
+			_, _ = w.Write([]byte(`{"error":{"code":"step_up_required","message":"Fresh FIDO2 step-up required"}}`))
 			return
 		}
 		next.ServeHTTP(w, r)

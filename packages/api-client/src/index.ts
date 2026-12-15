@@ -223,6 +223,19 @@ export interface LiveLocationPoint {
   altitude_m?: number;
   stale: boolean;
   expires_at: string;
+  mocked?: boolean;
+  /** True when the fix is sample, mocked, or explicitly labeled simulated. */
+  simulated?: boolean;
+  /** "simulated" when the point must be badged as sample data. */
+  data_label?: 'simulated';
+}
+
+/** True when an API live point must be shown as simulated sample data. */
+export function isSimulatedLivePoint(
+  point: Pick<LiveLocationPoint, 'simulated' | 'data_label' | 'mocked'> | null | undefined,
+): boolean {
+  if (!point) return false;
+  return point.simulated === true || point.data_label === 'simulated' || point.mocked === true;
 }
 
 export interface LiveLocationResponse {

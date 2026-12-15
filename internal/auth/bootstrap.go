@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,13 @@ type Service struct {
 	StepUpTTL      time.Duration
 	CeremonyTTL    time.Duration
 	CookieName     string
+	// RecoveryMax and RecoveryWindow bound recovery-code attempts.
+	// Zero values use 5 attempts per minute.
+	RecoveryMax    int
+	RecoveryWindow time.Duration
+
+	recoveryOnce sync.Once
+	recoveryGate *slidingGate
 }
 
 // NewServiceFromEnv builds a Service using environment defaults.
