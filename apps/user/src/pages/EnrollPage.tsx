@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
@@ -67,6 +67,8 @@ export function EnrollPage() {
   const [startedPlatform, setStartedPlatform] = useState<Platform | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const shownToken = useRef<string | null>(null);
+  shownToken.current = enrollment?.enrollmentToken ?? null;
 
   const startMut = useMutation({
     mutationFn: async () => {
@@ -83,28 +85,31 @@ export function EnrollPage() {
       setError(null);
     },
     onError: (err) => {
+      setStatus(null);
       setError(isApiClientError(err) ? err.message : err instanceof Error ? err.message : 'Enrollment start failed');
     },
   });
 
   const confirmMut = useMutation({
-    mutationFn: () => {
-      if (!enrollment || startedPlatform !== 'simulator') {
-        throw new Error('Confirm enrollment on the phone that scanned the code');
-      }
+    mutationFn: (token: string) => {
       // Simulator only. The phone posts its own key; this browser does not mint one.
-      return api.devices.enrollConfirm(
-        enrollmentConfirmBody({ enrollment_token: enrollment.enrollmentToken }, '', {
-          device_label: label.trim() || 'Simulator',
-          platform: 'simulator',
-        }),
-      );
+      return api.devices
+        .enrollConfirm(
+          enrollmentConfirmBody({ enrollment_token: token }, '', {
+            device_label: label.trim() || 'Simulator',
+            platform: 'simulator',
+          }),
+        )
+        .then((device) => ({ device, token }));
     },
-    onSuccess: (device) => {
+    onSuccess: ({ device, token }) => {
+      if (shownToken.current !== token) return;
       setStatus(`Simulator ${device.label || 'device'} is now ${device.status || 'active'}.`);
       setError(null);
     },
-    onError: (err) => {
+    onError: (err, token) => {
+      if (shownToken.current !== token) return;
+      setStatus(null);
       setError(isApiClientError(err) ? err.message : err instanceof Error ? err.message : 'Enrollment confirm failed');
     },
   });
@@ -116,6 +121,7 @@ export function EnrollPage() {
       setStatus('Enrollment token copied');
       setError(null);
     } catch {
+      setStatus(null);
       setError('Could not copy the enrollment token');
     }
   }
@@ -194,17 +200,24 @@ export function EnrollPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={startMut.isPending} onClick={() => startMut.mutate()}>
+          <Button
+            disabled={startMut.isPending || confirmMut.isPending}
+            onClick={() => startMut.mutate()}
+          >
             {enrollment ? 'Refresh code' : 'Start enrollment'}
           </Button>
-          <Button variant="secondary" disabled={!enrollment} onClick={() => void copyToken()}>
+          <Button
+            variant="secondary"
+            disabled={!enrollment || startMut.isPending || confirmMut.isPending}
+            onClick={() => void copyToken()}
+          >
             Copy token
           </Button>
           {startedPlatform === 'simulator' && enrollment ? (
             <Button
               variant="secondary"
-              disabled={confirmMut.isPending}
-              onClick={() => confirmMut.mutate()}
+              disabled={confirmMut.isPending || startMut.isPending}
+              onClick={() => confirmMut.mutate(enrollment.enrollmentToken)}
             >
               Confirm simulator
             </Button>
