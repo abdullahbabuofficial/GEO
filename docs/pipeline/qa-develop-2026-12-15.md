@@ -134,19 +134,34 @@ The toolchain is therefore Go 1.26.12 (`go 1.26.12` in the root module; `toolcha
 | govulncheck reachable | 60 on Go 1.23.4; 53 on Go 1.23.12 | 0. No non-reachable findings either |
 | pnpm audit critical / high | 1 critical, 2 high, 7 moderate | 0 total (`No known vulnerabilities found`) |
 | Frontend typecheck, lint, unit tests, build | not re-run | typecheck, lint, package unit tests, and `pnpm build` PASS. `pnpm test` also launches Playwright, which needs the browser install |
-| Playwright `GEO_E2E_LIVE=1` | NOT RUN | RAN against host Vite (5173/5174/5175) and core-api. 276 passed, 18 failed, 18 skipped |
+| Playwright `GEO_E2E_LIVE=1` | NOT RUN | **294 passed, 0 failed, 18 skipped** |
 | Postgres then Redis stop/start | NOT RUN | PASS. Both `readyz` endpoints returned 503 while each dependency was down and 200 after it started |
 
-Playwright failures, all repeated across viewports:
+Playwright rerun after the root-cause fixes, `GEO_E2E_LIVE=1`, host Vite on localhost:5173/5174/5175 and core-api on a fresh `geo_sentinel_e2e`:
 
-- `map-empty.spec.ts` looks for a group named "Map tools". The page group is `aria-label="Map controls"`. The axe case on that screen failed with the same missing control.
-- `enroll-token.spec.ts` owner bootstrap returned `ok: false` because core-api was pointed at `geo_sentinel`, which already has setup completed.
-- `focus-ring.spec.ts` did not find the expected keyboard outline on some viewports.
+| Result | Count |
+|---|---|
+| passed | 294 |
+| failed | 0 |
+| skipped | 18 |
+
+Every skip is an intentional viewport filter, not a missing server:
+
+- Enrollment token, 3 skips (mobile-320, mobile-375, desktop-1920): the spec runs at 360, 768, and 1280.
+- Focus rings, 6 skips (2 tests × those same three widths): UXP-05 runs at 360, 768, and 1280.
+- Light contrast, 9 skips (3 tests × those same three widths): UXP-06 runs at 360, 768, and 1280.
+
+What was wrong, and whether the frontend majors caused it:
+
+- Map tools: the UX plan (criterion 2.1.1 / UXP-04) names the group "Map tools". The page said "Map controls". The label is now "Map tools". The empty map also mounts the basemap, so `.maplibregl-canvas` is present for the axe case. That was a product mismatch, not a maplibre 5 API break. The places editor canvas already rendered on 5.24.2.
+- Enrollment: the spec posted a fake attestation, which the security fixes correctly reject, and core-api was on a database that had already finished setup. Global setup now truncates `owners` through `GEO_E2E_ADMIN_URL` and bootstraps with a virtual authenticator. The saved storage state is what the enrollment and focus specs use.
+- Focus rings: `Button.tsx` and `styles.css` are unchanged from `develop` at `d0b99ac`. The Theme control was absent because there was no owner session, not because react-router 7, maplibre 5, or zod 4 dropped the outline. With the owner session, the outline assertions pass.
 
 Compose `make soak` is still not run. Docker is not available here.
 
 ## Verdict
 
-**GO to merge this PR into `develop`.** The audit gaps and the dependency re-gate that blocked the branch are closed: race tests, fuzz, OpenAPI, govulncheck (0 reachable), pnpm audit (0 critical, 0 high), and the live Postgres/Redis 503 drill passed.
+**GO to merge this PR into `develop`.** The audit gaps, the dependency re-gate, and the live Playwright suite are green: 294 passed, 0 failed. The 18 skips are the viewport filters above.
 
-**NO-GO for a production release.** Eighteen Playwright cases failed for the reasons above, and the Compose soak was not run. Those are follow-ups, not reasons to keep the security fixes off `develop`.
+**NO-GO for a production release** until a Compose soak has run. Docker is not available in this environment.
+

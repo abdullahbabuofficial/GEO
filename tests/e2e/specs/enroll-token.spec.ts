@@ -1,52 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { ownerStatePath } from "../helpers/owner-session";
 
 const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
-const BOOTSTRAP = process.env.GEO_OWNER_BOOTSTRAP_TOKEN ?? "";
 const WIDTHS = new Set(["mobile-360", "tablet-768", "laptop-1280"]);
 
-async function signIn(page: Page) {
-  const result = await page.evaluate(async (bootstrap) => {
-    await fetch("/api/v1/auth/me", { credentials: "include" });
-    const csrf = decodeURIComponent(
-      document.cookie.match(/(?:^|; )geo_csrf=([^;]*)/)?.[1] ?? "",
-    );
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-
-    if (bootstrap) {
-      const setup = await fetch("/api/v1/auth/setup", {
-        method: "POST",
-        credentials: "include",
-        headers,
-        body: JSON.stringify({
-          bootstrap_token: bootstrap,
-          display_name: "Owner",
-          attestation: { type: "public-key" },
-        }),
-      });
-      if (setup.ok) return { ok: true };
-    }
-
-    const opt = await fetch("/api/v1/auth/login/options", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: "{}",
-    });
-    const options = (await opt.json()) as { ceremonyId?: string; session_challenge_id?: string };
-    const ceremonyId = options.ceremonyId || options.session_challenge_id || "";
-    const verify = await fetch("/api/v1/auth/login/verify", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: JSON.stringify({ ceremonyId, credentialId: "scaffold" }),
-    });
-    return { ok: verify.ok };
-  }, BOOTSTRAP);
-
-  expect(result.ok, "owner session").toBe(true);
-}
+test.use({
+  storageState: process.env.GEO_E2E_LIVE ? ownerStatePath : { cookies: [], origins: [] },
+});
 
 test.describe("enrollment token", () => {
   test("start shows the token, copy writes it, and expiry stays visible", async ({
@@ -61,8 +23,6 @@ test.describe("enrollment token", () => {
 
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`${USER_BASE}/app/enroll`, { waitUntil: "networkidle" });
-    await signIn(page);
-    await page.reload({ waitUntil: "networkidle" });
 
     const start = page.getByRole("button", { name: "Start enrollment" });
     await expect(start).toBeVisible();

@@ -365,15 +365,26 @@ func TestSessionMiddlewareDatabaseOutageIs503(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
+	public := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	public.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	publicRR := httptest.NewRecorder()
+	h.ServeHTTP(publicRR, public)
+	require.True(t, called, "a public route still runs when the session store is down")
+	require.Equal(t, http.StatusOK, publicRR.Code)
+
+	called = false
+	protected := middleware.Session(svc)(middleware.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	})))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
 	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
 	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
+	protected.ServeHTTP(rr, req)
 	require.False(t, called)
 	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
 	require.Contains(t, rr.Body.String(), "database_unavailable")
 
-	// A request with no session cookie is not an authenticated lookup.
 	called = false
 	plain := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	plainRR := httptest.NewRecorder()

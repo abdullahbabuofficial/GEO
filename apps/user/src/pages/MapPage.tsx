@@ -13,6 +13,8 @@ import {
 import { APP_ROUTES } from '@geo/config';
 import {
   Button,
+  EmptyState,
+  PartialBanner,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -602,45 +604,52 @@ export function MapPage() {
         ) : null}
       </div>
 
-      {/* Main map canvas & five-state region */}
+      {/* Main map canvas & five-state region. The basemap stays mounted in the
+          empty state so keyboard map tools and the canvas remain available. */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <StateView
-          state={state}
-          loadingProps={{ className: 'p-6', rows: 8 }}
-          emptyProps={{
-            className: 'm-4 max-w-2xl p-6',
-            title: 'No live positions',
-            description:
-              'Start live tracking above or enroll a device to see live positions on the map.',
-          }}
-          errorProps={{
-            className: 'm-4',
-            description: isServiceUnavailable(liveQ.error)
-              ? 'Service unavailable. Try again shortly.'
-              : 'Map telemetry feed failed.',
-            onRetry: () => {
-              void liveQ.refetch();
-              void devicesQ.refetch();
-            },
-          }}
-          partialProps={{
-            className: 'absolute left-3 right-3 top-3 z-20',
-            description: 'Showing browser and/or partial API fixes. Some feeds failed.',
-          }}
-        >
-          {(state === 'active' || state === 'partial') && (
-            <LazyMapView
-              ref={mapRef}
-              className="absolute inset-0"
-              center={[lon, lat]}
-              zoom={hasAnyFix ? 12 : 2}
-              onReady={(map) => {
-                syncMapLayers(map);
-                setMapReadyTick((t) => t + 1);
-              }}
-            />
-          )}
-        </StateView>
+        {(state === 'active' || state === 'partial' || state === 'empty') && (
+          <LazyMapView
+            ref={mapRef}
+            className="absolute inset-0"
+            center={[lon, lat]}
+            zoom={hasAnyFix ? 12 : 2}
+            onReady={(map) => {
+              syncMapLayers(map);
+              setMapReadyTick((t) => t + 1);
+            }}
+          />
+        )}
+        {state === 'loading' || state === 'error' ? (
+          <StateView
+            state={state}
+            loadingProps={{ className: 'p-6', rows: 8 }}
+            errorProps={{
+              className: 'm-4',
+              description: isServiceUnavailable(liveQ.error)
+                ? 'Service unavailable. Try again shortly.'
+                : 'Map telemetry feed failed.',
+              onRetry: () => {
+                void liveQ.refetch();
+                void devicesQ.refetch();
+              },
+            }}
+          >
+            {null}
+          </StateView>
+        ) : null}
+        {state === 'empty' ? (
+          <EmptyState
+            className="pointer-events-none absolute left-4 right-4 top-4 z-10 max-w-2xl"
+            title="No live positions"
+            description="Start live tracking above or enroll a device to see live positions on the map."
+          />
+        ) : null}
+        {state === 'partial' ? (
+          <PartialBanner
+            className="absolute left-3 right-3 top-3 z-20"
+            description="Showing browser and/or partial API fixes. Some feeds failed."
+          />
+        ) : null}
 
         {/* Bottom-start contrast-safe Map Legend */}
         <aside
@@ -689,7 +698,7 @@ export function MapPage() {
         {/* Named keyboard-accessible map controls in tab order */}
         <div
           role="group"
-          aria-label="Map controls"
+          aria-label="Map tools"
           className={
             mapSheetOpen
               ? 'pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-2 lg:right-[23rem]'

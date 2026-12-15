@@ -217,6 +217,9 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func requireSession(r *http.Request) (*auth.Session, error) {
+	if middleware.SessionUnavailable(r.Context()) {
+		return nil, auth.ErrDBUnavailable
+	}
 	sess := middleware.SessionFrom(r.Context())
 	if sess == nil {
 		return nil, auth.ErrUnauthorized

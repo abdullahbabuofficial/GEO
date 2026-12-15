@@ -54,7 +54,7 @@ func resetTestOwners(t *testing.T) {
 	t.Helper()
 	admin := os.Getenv("GEO_TEST_ADMIN_URL")
 	if admin == "" {
-		return
+		t.Skip("GEO_TEST_ADMIN_URL is required to reset the single owner before Postgres auth tests")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, admin)

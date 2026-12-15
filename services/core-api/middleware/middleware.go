@@ -327,14 +327,11 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 			if c, ok := readCookieWithHostFallback(r, base); ok && c.Value != "" {
 				sess, err := svc.ResolveSession(r.Context(), c.Value)
 				if errors.Is(err, auth.ErrDBUnavailable) {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusServiceUnavailable)
-					_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
-					return
-				}
-				if err == nil {
-					ctx := context.WithValue(r.Context(), SessionKey, sess)
-					r = r.WithContext(ctx)
+					// Remember the outage for routes that require a session.
+					// Public routes still run; a cookie must not turn /healthz into 503.
+					r = r.WithContext(context.WithValue(r.Context(), sessionUnavailableKey, err))
+				} else if err == nil {
+					r = r.WithContext(context.WithValue(r.Context(), SessionKey, sess))
 				}
 			}
 			next.ServeHTTP(w, r)
@@ -342,9 +339,25 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireAuth rejects unauthenticated requests.
+const sessionUnavailableKey ctxKey = "session_unavailable"
+
+// SessionUnavailable reports that a presented session cookie could not be
+// resolved because the database is down.
+func SessionUnavailable(ctx context.Context) bool {
+	_, ok := ctx.Value(sessionUnavailableKey).(error)
+	return ok
+}
+
+// RequireAuth rejects unauthenticated requests. A database outage during
+// session lookup is 503, not 401.
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if SessionUnavailable(r.Context()) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
+			return
+		}
 		if SessionFrom(r.Context()) == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -358,6 +371,12 @@ func RequireAuth(next http.Handler) http.Handler {
 // RequireStepUp rejects when admin step-up is missing.
 func RequireStepUp(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if SessionUnavailable(r.Context()) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
+			return
+		}
 		sess := SessionFrom(r.Context())
 		if sess == nil {
 			w.Header().Set("Content-Type", "application/json")
