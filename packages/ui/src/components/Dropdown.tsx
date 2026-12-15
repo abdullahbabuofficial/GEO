@@ -28,7 +28,7 @@ export const DropdownContent = forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[10rem] overflow-hidden rounded-geo border border-border bg-surface-elevated p-1 shadow-panel',
+        'z-50 min-w-[10rem] overflow-visible rounded-geo border border-border bg-surface-elevated p-1 shadow-panel',
         className,
       )}
       {...props}
@@ -44,7 +44,7 @@ export const DropdownItem = forwardRef<
   <DropdownMenu.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-sm text-text outline-none',
+      'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-sm text-text',
       'data-[highlighted]:bg-surface data-[highlighted]:text-accent',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
       className,
