@@ -40,6 +40,10 @@ func writeError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"error": map[string]any{"code": "service_unavailable", "message": "database_unavailable"},
 		})
+	case errors.Is(err, auth.ErrConflict):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": map[string]any{"code": "conflict", "message": "credential_already_registered"},
+		})
 	case errors.Is(err, auth.ErrAlreadySetup):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": map[string]any{"code": "conflict", "message": "setup_already_completed"},

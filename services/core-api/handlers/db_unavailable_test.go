@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -53,4 +54,10 @@ func TestSetupAndLogin503WhenDatabaseUnavailable(t *testing.T) {
 		require.Equal(t, "database_unavailable", body.Error.Message, tc.path)
 		require.NotContains(t, rr.Body.String(), "passkey")
 	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "not-a-real-session"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
 }

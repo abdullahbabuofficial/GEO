@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -37,19 +38,27 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 		log.Printf("postgres open: invalid database url")
 		return nil, nil, fmt.Errorf("%w: invalid database url", ErrDBUnavailable)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
+	if err := pingWithBackoff(ctx, pool); err != nil {
 		pool.Close()
-		log.Printf("postgres open: ping failed")
+		log.Printf("postgres open: ping failed after retries")
 		return nil, nil, fmt.Errorf("%w: ping failed", ErrDBUnavailable)
 	}
-	var owners bool
-	err = pool.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM information_schema.tables
-		WHERE table_schema = 'public' AND table_name = 'owners'
-	)`).Scan(&owners)
-	if err != nil || !owners {
+	var ready bool
+	err = pool.QueryRow(ctx, `SELECT
+		EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = 'owners'
+		)
+		AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'sessions' AND column_name = 'step_up_expires_at'
+		)
+		AND EXISTS (
+			SELECT 1 FROM pg_proc p
+			JOIN pg_namespace n ON n.oid = p.pronamespace
+			WHERE n.nspname = 'public' AND p.proname = 'auth_session_by_token_hash'
+		)`).Scan(&ready)
+	if err != nil || !ready {
 		pool.Close()
 		log.Printf("postgres open: schema missing")
 		return nil, nil, fmt.Errorf("%w: schema missing", ErrDBUnavailable)
@@ -67,6 +76,35 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 		return nil, nil, fmt.Errorf("%w: runtime role is superuser or bypasses row level security", ErrDBUnavailable)
 	}
 	return &PostgresStore{pool: pool}, pool, nil
+}
+
+// pingWithBackoff retries the first connection so a slow bridge or a Postgres
+// process that is up a moment after the container starts does not stick the
+// process on an unavailable store. It still fails closed when every attempt fails.
+func pingWithBackoff(ctx context.Context, pool *pgxpool.Pool) error {
+	delays := []time.Duration{0, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, time.Second, 2 * time.Second, 2 * time.Second}
+	for i, delay := range delays {
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := pool.Ping(pingCtx)
+		cancel()
+		if err == nil {
+			if i > 0 {
+				log.Printf("postgres open: ping succeeded on attempt %d", i+1)
+			}
+			return nil
+		}
+		log.Printf("postgres open: ping attempt %d failed", i+1)
+	}
+	return ErrDBUnavailable
 }
 
 func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -280,6 +318,10 @@ func (p *PostgresStore) SaveCredential(ctx context.Context, cred Credential) err
 			nullBytes(cred.AAGUID), int64(cred.SignCount), cred.BackupEligible, cred.BackupState,
 			nullString(nickname), created, cred.LastUsedAt, cred.RevokedAt)
 		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return ErrConflict
+			}
 			return err
 		}
 		if tag.RowsAffected() == 0 {

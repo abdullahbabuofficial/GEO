@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,9 @@ func (s *Service) ResolveSession(ctx context.Context, rawToken string) (*Session
 	hash := HashToken(rawToken)
 	sess, err := s.Store.GetSessionByTokenHash(ctx, hash)
 	if err != nil {
+		if errors.Is(err, ErrDBUnavailable) {
+			return nil, err
+		}
 		return nil, ErrUnauthorized
 	}
 	if sess.RevokedAt != nil {

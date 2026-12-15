@@ -31,6 +31,15 @@ func ContextWithTx(ctx context.Context, tx pgx.Tx) context.Context {
 	return context.WithValue(ctx, txCtxKey{}, tx)
 }
 
+// WithoutTx returns a context that will not reuse a request transaction.
+// Callers that must commit before updating process memory use it.
+func WithoutTx(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return context.WithValue(ctx, txCtxKey{}, pgx.Tx(nil))
+}
+
 // TxFromContext returns the request transaction, or nil.
 func TxFromContext(ctx context.Context) pgx.Tx {
 	if ctx == nil {
@@ -97,7 +106,7 @@ func mapDBErr(err error) error {
 	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrAlreadySetup) || errors.Is(err, ErrInvalidRecovery) ||
 		errors.Is(err, ErrDBUnavailable) || errors.Is(err, ErrCeremonyExpired) || errors.Is(err, ErrUnauthorized) ||
-		errors.Is(err, ErrInvalidEnrollment) || errors.Is(err, ErrDeviceRevoked) {
+		errors.Is(err, ErrInvalidEnrollment) || errors.Is(err, ErrDeviceRevoked) || errors.Is(err, ErrConflict) {
 		return err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

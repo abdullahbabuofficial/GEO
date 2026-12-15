@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"net/http"
@@ -13,12 +14,14 @@ import (
 
 // OwnerTransaction opens one transaction for the request and sets
 // app.current_owner_id (SET LOCAL via set_config is_local=true) when a session
-// is already on the context. /healthz and /readyz do not take a transaction.
+// is already on the context. The handler's response is held until that
+// transaction commits, so a client never sees success for a rolled-back write.
+// /healthz, /readyz, and CORS preflight do not take a transaction.
 // If the pool cannot begin a transaction the response is 503.
 func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if pool == nil || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			if pool == nil || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.Method == http.MethodOptions {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -53,10 +56,11 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 					return
 				}
 			}
-			sw := &statusWriter{ResponseWriter: w}
+			cw := &captureWriter{header: make(http.Header)}
 			ctx := auth.ContextWithTx(r.Context(), tx)
-			next.ServeHTTP(sw, r.WithContext(ctx))
-			if sw.status >= 500 {
+			next.ServeHTTP(cw, r.WithContext(ctx))
+			if cw.status >= 500 {
+				cw.flush(w)
 				return
 			}
 			cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -64,9 +68,11 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 			cancel()
 			if err != nil {
 				log.Printf("request transaction: commit failed")
+				writeServiceUnavailable(w)
 				return
 			}
 			committed = true
+			cw.flush(w)
 		})
 	}
 }
@@ -77,23 +83,41 @@ func writeServiceUnavailable(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
 }
 
-type statusWriter struct {
-	http.ResponseWriter
+// captureWriter records the handler response until the request transaction commits.
+type captureWriter struct {
+	header http.Header
 	status int
+	body   bytes.Buffer
 }
 
-func (s *statusWriter) WriteHeader(code int) {
-	if s.status == 0 {
-		s.status = code
+func (c *captureWriter) Header() http.Header { return c.header }
+
+func (c *captureWriter) WriteHeader(code int) {
+	if c.status == 0 {
+		c.status = code
 	}
-	s.ResponseWriter.WriteHeader(code)
 }
 
-func (s *statusWriter) Write(b []byte) (int, error) {
-	if s.status == 0 {
-		s.status = http.StatusOK
+func (c *captureWriter) Write(b []byte) (int, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
 	}
-	return s.ResponseWriter.Write(b)
+	return c.body.Write(b)
 }
 
-func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+func (c *captureWriter) flush(w http.ResponseWriter) {
+	dst := w.Header()
+	for k, vals := range c.header {
+		for _, v := range vals {
+			dst.Add(k, v)
+		}
+	}
+	code := c.status
+	if code == 0 {
+		code = http.StatusOK
+	}
+	w.WriteHeader(code)
+	if c.body.Len() > 0 {
+		_, _ = w.Write(c.body.Bytes())
+	}
+}

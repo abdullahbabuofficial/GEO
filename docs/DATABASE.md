@@ -21,7 +21,7 @@
 
 | DB role | Use |
 |---|---|
-| `geo_migrator` | DDL migrations only |
+| `geo_migrator` | DDL migrations only. Must be superuser or BYPASSRLS so `auth_*` SECURITY DEFINER lookups can set `row_security=off` under FORCE RLS. The runtime role is not this role. |
 | `geo_app` | Runtime DML from services |
 | `geo_readonly` | Break-glass analytics (no PII dumps) |
 

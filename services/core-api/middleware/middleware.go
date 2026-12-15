@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -131,7 +132,12 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := r.Cookie(cookieName)
 			if err == nil && c.Value != "" {
-				if sess, err := svc.ResolveSession(r.Context(), c.Value); err == nil {
+				sess, err := svc.ResolveSession(r.Context(), c.Value)
+				if errors.Is(err, auth.ErrDBUnavailable) {
+					writeServiceUnavailable(w)
+					return
+				}
+				if err == nil {
 					ctx := context.WithValue(r.Context(), SessionKey, sess)
 					r = r.WithContext(ctx)
 				}

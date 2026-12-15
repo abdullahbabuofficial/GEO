@@ -19,6 +19,7 @@ var (
 	ErrDeviceRevoked     = errors.New("device revoked")
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrInvalidEnrollment = errors.New("invalid enrollment token")
+	ErrConflict          = errors.New("conflict")
 )
 
 // Store persists auth domain state. Implementations: memory and optional Postgres.

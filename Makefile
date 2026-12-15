@@ -77,17 +77,19 @@ soak:
 	@echo "==> starting postgres + redis"
 	@$(COMPOSE_SOAK) up -d postgres redis
 	@echo "==> waiting for postgres/redis healthy"
-	@for i in $$(seq 1 60); do \
-	  $(COMPOSE_SOAK) exec -T postgres pg_isready -U $${POSTGRES_USER:-geo} -d $${POSTGRES_DB:-geo_sentinel} >/dev/null 2>&1 \
+	@set -a; . $(ENV_FILE); set +a; \
+	for i in $$(seq 1 60); do \
+	  $(COMPOSE_SOAK) exec -T postgres pg_isready -U "$${POSTGRES_USER:-geo}" -d "$${POSTGRES_DB:-geo_sentinel}" >/dev/null 2>&1 \
 	    && $(COMPOSE_SOAK) exec -T redis redis-cli ping 2>/dev/null | grep -q PONG \
 	    && break; \
 	  sleep 1; \
 	  if [ $$i -eq 60 ]; then echo "deps not healthy" >&2; exit 1; fi; \
 	done
 	@echo "==> waiting until geo_sentinel answers a query (PostGIS restarts once during init)"
-	@ok=0; \
+	@set -a; . $(ENV_FILE); set +a; \
+	ok=0; \
 	for i in $$(seq 1 90); do \
-	  if $(COMPOSE_SOAK) exec -T postgres psql -U $${POSTGRES_USER:-geo} -d $${POSTGRES_DB:-geo_sentinel} -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null 2>&1; then \
+	  if $(COMPOSE_SOAK) exec -T postgres psql -U "$${POSTGRES_USER:-geo}" -d "$${POSTGRES_DB:-geo_sentinel}" -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null 2>&1; then \
 	    ok=$$((ok + 1)); \
 	    if [ $$ok -ge 3 ]; then break; fi; \
 	  else \
@@ -108,7 +110,7 @@ soak:
 	@$(COMPOSE_SOAK) up -d --build core-api ingest-gateway camara-bridge camara-simulator
 	@echo "==> healthz + API soak"
 	@chmod +x scripts/soak.sh
-	@./scripts/soak.sh
+	@GO="$(GO)" ./scripts/soak.sh
 
 test:
 	@$(GO) test ./...

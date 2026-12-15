@@ -98,6 +98,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.owners);
 $$;
@@ -108,6 +109,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT bootstrap_completed_at
   FROM public.owners
@@ -122,6 +124,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT *
   FROM public.owners
@@ -135,6 +138,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT * FROM public.sessions WHERE token_hash = p_hash;
 $$;
@@ -145,6 +149,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT * FROM public.sessions WHERE id = p_id;
 $$;
@@ -155,6 +160,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT * FROM public.webauthn_credentials WHERE credential_id = p_credential_id;
 $$;
@@ -165,6 +171,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT * FROM public.devices WHERE id = p_id;
 $$;
@@ -175,6 +182,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   SELECT * FROM public.devices WHERE enrollment_token_hash = p_hash;
 $$;
@@ -184,6 +192,7 @@ RETURNS SETOF public.webauthn_ceremonies
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
+SET row_security = off
 AS $$
   DELETE FROM public.webauthn_ceremonies WHERE id = p_id RETURNING *;
 $$;
