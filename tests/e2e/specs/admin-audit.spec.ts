@@ -796,7 +796,8 @@ test.describe("Admin interactive E2E user journeys", () => {
   }) => {
     const fx = buildAdminFixtures();
     let stepUpActive = true;
-    let clearCalled = false;
+    let clearAttempts = 0;
+    let clearSucceeded = false;
 
     await page.route("**/api/**", async (route) => {
       const req = route.request();
@@ -812,7 +813,11 @@ test.describe("Admin interactive E2E user journeys", () => {
         return respond(stepUpActive ? fx.meUnlocked : fx.meLocked);
       }
       if (url.includes("/api/v1/auth/step-up/clear") && req.method() === "POST") {
-        clearCalled = true;
+        clearAttempts += 1;
+        if (clearAttempts === 1) {
+          return respond({ error: "service_unavailable" }, 503);
+        }
+        clearSucceeded = true;
         stepUpActive = false;
         return respond({ step_up_active: false });
       }
@@ -841,7 +846,7 @@ test.describe("Admin interactive E2E user journeys", () => {
     await expect(page).toHaveURL(/\/admin\/step-up$/);
     await expect(page.getByRole("heading", { level: 1, name: "Admin verification" })).toBeVisible();
 
-    // 2. End step-up session from unlocked /admin/ calls POST /step-up/clear and lands on /admin/step-up
+    // 2. End step-up session shows 503 error visibly (inside open mobile drawer or desktop main), then succeeds on retry
     stepUpActive = true;
     await page.goto(`${ADMIN_BASE}/admin/`, { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
@@ -849,11 +854,20 @@ test.describe("Admin interactive E2E user journeys", () => {
     const vw = page.viewportSize()?.width ?? 1280;
     if (vw < 1024) {
       await page.getByRole("button", { name: "Open admin navigation" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "End step-up session" }).click();
+      const drawer = page.getByRole("dialog");
+      const endBtn = drawer.getByRole("button", { name: "End step-up session" });
+      await endBtn.click();
+      await expect(drawer.getByRole("alert")).toContainText("Service unavailable. Try again shortly.");
+      await endBtn.click();
     } else {
-      await page.locator("aside").getByRole("button", { name: "End step-up session" }).click();
+      const endBtn = page.locator("aside").getByRole("button", { name: "End step-up session" });
+      await endBtn.click();
+      await expect(page.locator("main").getByRole("alert")).toContainText(
+        "Service unavailable. Try again shortly.",
+      );
+      await endBtn.click();
     }
-    await expect.poll(() => clearCalled).toBe(true);
+    await expect.poll(() => clearSucceeded).toBe(true);
     await expect(page).toHaveURL(/\/admin\/step-up$/);
   });
 

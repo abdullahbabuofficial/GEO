@@ -637,6 +637,16 @@ export function AdminShell() {
                 </div>
               </div>
 
+              {clearError ? (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="rounded-geo border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-warning"
+                >
+                  {clearError}
+                </div>
+              ) : null}
+
               <Button
                 variant="ghost"
                 size="md"
@@ -655,7 +665,7 @@ export function AdminShell() {
           tabIndex={-1}
           className="min-h-0 flex-1 overflow-auto focus:outline-none"
         >
-          {clearError ? (
+          {clearError && !drawerOpen ? (
             <div className="mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6">
               <div
                 role="alert"
