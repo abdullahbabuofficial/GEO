@@ -75,6 +75,56 @@ export interface AuthMeResponse {
   step_up_active: boolean;
   step_up_expires_at?: string;
   theme_preference: ThemePreference;
+  settings?: Record<string, unknown>;
+  session_id?: string;
+  authenticated?: boolean;
+}
+
+export interface AuthProfileUpdateRequest {
+  display_name?: string;
+  theme_preference?: ThemePreference;
+  settings?: Record<string, unknown>;
+}
+
+export interface AuthCredential {
+  id: string;
+  friendly_name: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+export interface AuthSession {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  step_up_active: boolean;
+  step_up_expires_at?: string;
+  current?: boolean;
+}
+
+export type ConsentPurpose =
+  | 'live_tracking'
+  | 'trip_recording'
+  | 'camara_enrichment'
+  | 'notifications'
+  | 'notifications_geofence'
+  | 'notifications_trust'
+  | 'notifications_offline'
+  | 'notifications_sim';
+
+export interface Consent {
+  id?: string;
+  purpose: ConsentPurpose | string;
+  granted: boolean;
+  version: string;
+  granted_at?: string;
+  revoked_at?: string;
+}
+
+export interface ConsentUpsertRequest {
+  purpose: ConsentPurpose | string;
+  granted: boolean;
+  version: string;
 }
 
 export interface AuthSetupStatusResponse {
@@ -503,6 +553,54 @@ export function createApiClient(options: ApiClientOptions = {}) {
           method: 'POST',
           json: body,
           idempotent: true,
+        }),
+      updateProfile: (body: AuthProfileUpdateRequest) =>
+        request<AuthMeResponse>('/api/v1/auth/me', {
+          method: 'PATCH',
+          json: body,
+          idempotent: true,
+          csrf: true,
+        }),
+      credentials: async () => {
+        const raw = await request<Record<string, unknown>>('/api/v1/auth/credentials');
+        return { credentials: normalizeList<AuthCredential>(raw, ['credentials', 'items']) };
+      },
+      registerBegin: () =>
+        request<Record<string, unknown>>('/api/v1/auth/register/options', {
+          method: 'POST',
+          json: {},
+          idempotent: true,
+          csrf: true,
+        }),
+      sessions: async () => {
+        const raw = await request<Record<string, unknown>>('/api/v1/sessions');
+        return { sessions: normalizeList<AuthSession>(raw, ['sessions', 'items']) };
+      },
+      revokeSession: (sessionId: string) =>
+        request<{ status: string }>(`/api/v1/sessions/${sessionId}`, {
+          method: 'DELETE',
+          idempotent: true,
+          csrf: true,
+        }),
+    },
+
+    consents: {
+      list: async () => {
+        const raw = await request<Record<string, unknown>>('/api/v1/consents');
+        return { consents: normalizeList<Consent>(raw, ['consents', 'items']) };
+      },
+      upsert: (body: ConsentUpsertRequest) =>
+        request<Consent>('/api/v1/consents', {
+          method: 'PUT',
+          json: body,
+          idempotent: true,
+          csrf: true,
+        }),
+      revoke: (purpose: string) =>
+        request<void>(`/api/v1/consents/${encodeURIComponent(purpose)}`, {
+          method: 'DELETE',
+          idempotent: true,
+          csrf: true,
         }),
     },
 

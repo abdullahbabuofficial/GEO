@@ -47,6 +47,11 @@ func (a *API) ListAuthSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	for i := range list {
+		if list[i].ID == sess.ID {
+			list[i].Current = true
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
 }
 

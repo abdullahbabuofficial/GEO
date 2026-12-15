@@ -82,6 +82,10 @@ func (p *PostgresStore) GetOwnerByID(ctx context.Context, id string) (*Owner, er
 	return p.memFallback().GetOwnerByID(ctx, id)
 }
 
+func (p *PostgresStore) UpdateOwner(ctx context.Context, owner Owner) error {
+	return p.memFallback().UpdateOwner(ctx, owner)
+}
+
 func (p *PostgresStore) SaveCredential(ctx context.Context, cred Credential) error {
 	return p.memFallback().SaveCredential(ctx, cred)
 }

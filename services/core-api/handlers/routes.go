@@ -51,6 +51,12 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Post("/webauthn/register/finish", api.WebAuthnRegisterFinish)
 			r.Post("/webauthn/login/begin", api.WebAuthnLoginBegin)
 			r.Post("/webauthn/login/finish", api.WebAuthnLoginFinish)
+
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.RequireAuth)
+				r.Patch("/me", api.UpdateProfile)
+				r.Get("/credentials", api.ListCredentials)
+			})
 		})
 
 		r.Route("/sessions", func(r chi.Router) {

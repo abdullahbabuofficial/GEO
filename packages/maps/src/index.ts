@@ -9,4 +9,9 @@ export { DARK_BASEMAP_STYLE, BLANK_DARK_STYLE } from './darkBasemap';
 export { addMarker } from './markers';
 export { GeofenceDraw, attachCircleEditor } from './GeofenceDraw';
 export type { GeofenceDrawProps, CircleGeofenceDraft } from './GeofenceDraw';
-export { PMTILES_HOOK_NOTES } from './pmtiles';
+export {
+  PMTILES_HOOK_NOTES,
+  ensurePmtilesProtocol,
+  resolveBasemapStyle,
+} from './pmtiles';
+export type { PmtilesBasemapOptions } from './pmtiles';

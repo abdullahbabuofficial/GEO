@@ -87,6 +87,17 @@ func (m *MemoryStore) GetOwnerByID(ctx context.Context, id string) (*Owner, erro
 	return &cp, nil
 }
 
+func (m *MemoryStore) UpdateOwner(ctx context.Context, owner Owner) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owner == nil || m.owner.ID != owner.ID {
+		return ErrNotFound
+	}
+	cp := owner
+	m.owner = &cp
+	return nil
+}
+
 func (m *MemoryStore) SaveCredential(ctx context.Context, cred Credential) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

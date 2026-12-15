@@ -29,6 +29,7 @@ type Store interface {
 	CreateOwner(ctx context.Context, owner Owner) error
 	GetOwner(ctx context.Context) (*Owner, error)
 	GetOwnerByID(ctx context.Context, id string) (*Owner, error)
+	UpdateOwner(ctx context.Context, owner Owner) error
 
 	SaveCredential(ctx context.Context, cred Credential) error
 	ListCredentials(ctx context.Context, ownerID string) ([]Credential, error)

@@ -2,37 +2,137 @@ package handlers
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 )
 
-// Me returns auth/setup status and optional session owner.
+// Me returns OpenAPI AuthMeResponse when authenticated, else setup status.
 func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 	status, err := a.Auth.Status(r.Context())
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	out := map[string]any{
-		"setup_required":  status.SetupRequired,
-		"setup_completed": status.SetupCompleted,
-	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
 		owner, err := a.Store.GetOwnerByID(r.Context(), sess.OwnerID)
 		if err == nil {
-			out["authenticated"] = true
-			out["owner"] = map[string]any{
-				"id":          owner.ID,
-				"displayName": owner.DisplayName,
+			theme := owner.ThemePreference
+			if theme == "" {
+				theme = "system"
 			}
-			out["sessionId"] = sess.ID
-			out["stepUpActive"] = auth.HasStepUp(sess)
+			out := map[string]any{
+				"owner_id":        owner.ID,
+				"display_name":    owner.DisplayName,
+				"setup_completed": status.SetupCompleted,
+				"step_up_active":  auth.HasStepUp(sess),
+				"theme_preference": theme,
+				"settings":        owner.Settings,
+				"session_id":      sess.ID,
+				"authenticated":   true,
+			}
+			if sess.StepUpExpiresAt != nil && auth.HasStepUp(sess) {
+				out["step_up_expires_at"] = sess.StepUpExpiresAt.UTC().Format(time.RFC3339)
+			}
+			writeJSON(w, http.StatusOK, out)
+			return
 		}
-	} else {
-		out["authenticated"] = false
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"setup_required":  status.SetupRequired,
+		"setup_disabled":  status.SetupCompleted,
+		"setup_completed": status.SetupCompleted,
+		"authenticated":   false,
+	})
+}
+
+// UpdateProfile patches owner display name, theme, and settings.
+func (a *API) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	sess, err := requireSession(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	owner, err := a.Store.GetOwnerByID(r.Context(), sess.OwnerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var body struct {
+		DisplayName     *string        `json:"display_name"`
+		ThemePreference *string        `json:"theme_preference"`
+		Settings        map[string]any `json:"settings"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": "invalid json"},
+		})
+		return
+	}
+	if body.DisplayName != nil {
+		name := *body.DisplayName
+		if len(name) < 2 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]any{"code": "validation_error", "message": "display_name too short"},
+			})
+			return
+		}
+		owner.DisplayName = name
+	}
+	if body.ThemePreference != nil {
+		theme := *body.ThemePreference
+		switch theme {
+		case "dark", "light", "system":
+			owner.ThemePreference = theme
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]any{"code": "validation_error", "message": "invalid theme_preference"},
+			})
+			return
+		}
+	}
+	if body.Settings != nil {
+		if owner.Settings == nil {
+			owner.Settings = map[string]any{}
+		}
+		for k, v := range body.Settings {
+			owner.Settings[k] = v
+		}
+	}
+	owner.UpdatedAt = time.Now().UTC()
+	if err := a.Store.UpdateOwner(r.Context(), *owner); err != nil {
+		writeError(w, err)
+		return
+	}
+	a.Me(w, r)
+}
+
+// ListCredentials returns non-revoked WebAuthn credentials for the owner.
+func (a *API) ListCredentials(w http.ResponseWriter, r *http.Request) {
+	sess, err := requireSession(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	creds, err := a.Store.ListCredentials(r.Context(), sess.OwnerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(creds))
+	for _, c := range creds {
+		item := map[string]any{
+			"id":            c.ID,
+			"friendly_name": c.FriendlyName,
+			"created_at":    c.CreatedAt.UTC().Format(time.RFC3339),
+		}
+		if c.LastUsedAt != nil {
+			item["last_used_at"] = c.LastUsedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"credentials": out})
 }
 
 // Setup handles POST /api/v1/auth/setup.

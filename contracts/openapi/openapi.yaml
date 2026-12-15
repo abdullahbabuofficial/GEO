@@ -186,6 +186,53 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AuthMeResponse"
                   - $ref: "#/components/schemas/AuthSetupStatusResponse"
+    patch:
+      tags: [Auth]
+      operationId: updateProfile
+      summary: Update owner display name, theme, and settings
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthProfileUpdateRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/credentials:
+    get:
+      tags: [Auth]
+      operationId: listCredentials
+      summary: List WebAuthn credentials for the owner
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Credential list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [credentials]
+                properties:
+                  credentials:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuthCredential"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /api/v1/devices:
     get:
@@ -1413,6 +1460,43 @@ components:
         theme_preference:
           type: string
           enum: [dark, light, system]
+        settings:
+          type: object
+          additionalProperties: true
+        session_id:
+          type: string
+          format: uuid
+        authenticated:
+          type: boolean
+
+    AuthProfileUpdateRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 2
+        theme_preference:
+          type: string
+          enum: [dark, light, system]
+        settings:
+          type: object
+          additionalProperties: true
+
+    AuthCredential:
+      type: object
+      required: [id, friendly_name, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        friendly_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
 
     AuthSetupStatusResponse:
       type: object
@@ -1754,6 +1838,10 @@ components:
             - trip_recording
             - camara_enrichment
             - notifications
+            - notifications_geofence
+            - notifications_trust
+            - notifications_offline
+            - notifications_sim
         granted:
           type: boolean
         version:
@@ -1776,6 +1864,10 @@ components:
             - trip_recording
             - camara_enrichment
             - notifications
+            - notifications_geofence
+            - notifications_trust
+            - notifications_offline
+            - notifications_sim
         granted:
           type: boolean
         version:

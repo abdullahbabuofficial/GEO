@@ -3,12 +3,14 @@ import {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type CSSProperties,
   type HTMLAttributes,
 } from 'react';
 import maplibregl, { type LngLatLike, type Map, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { DARK_BASEMAP_STYLE } from './darkBasemap';
+import { resolveBasemapStyle } from './pmtiles';
 
 export type MapViewHandle = {
   getMap: () => Map | null;
@@ -19,6 +21,8 @@ export type MapViewProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   center?: LngLatLike;
   zoom?: number;
   styleSpec?: StyleSpecification;
+  /** When true (default), try VITE_PMTILES_URL / resolveBasemapStyle before OSM fallback. */
+  preferPmtiles?: boolean;
   interactive?: boolean;
   onReady?: (map: Map) => void;
 };
@@ -27,7 +31,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   {
     center = [0, 20],
     zoom = 2,
-    styleSpec = DARK_BASEMAP_STYLE,
+    styleSpec,
+    preferPmtiles = true,
     interactive = true,
     onReady,
     className,
@@ -40,6 +45,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const mapRef = useRef<Map | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const [resolvedStyle, setResolvedStyle] = useState<StyleSpecification | null>(
+    styleSpec ?? (preferPmtiles ? null : DARK_BASEMAP_STYLE),
+  );
 
   useImperativeHandle(ref, () => ({
     getMap: () => mapRef.current,
@@ -49,11 +57,29 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   }));
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (styleSpec) {
+      setResolvedStyle(styleSpec);
+      return;
+    }
+    if (!preferPmtiles) {
+      setResolvedStyle(DARK_BASEMAP_STYLE);
+      return;
+    }
+    let cancelled = false;
+    void resolveBasemapStyle().then((s) => {
+      if (!cancelled) setResolvedStyle(s);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [styleSpec, preferPmtiles]);
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current || !resolvedStyle) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: styleSpec,
+      style: resolvedStyle,
       center,
       zoom,
       attributionControl: { compact: true },
@@ -71,9 +97,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       map.remove();
       mapRef.current = null;
     };
-    // Intentionally mount once; center/zoom updates via imperative API.
+    // Intentionally mount once style is ready; center/zoom updates via imperative API.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resolvedStyle]);
 
   const mergedStyle: CSSProperties = {
     width: '100%',

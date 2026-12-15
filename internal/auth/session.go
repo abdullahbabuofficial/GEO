@@ -10,10 +10,11 @@ import (
 // SessionInfo is a safe view of a session for API responses.
 type SessionInfo struct {
 	ID              string     `json:"id"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	ExpiresAt       time.Time  `json:"expiresAt"`
-	StepUpActive    bool       `json:"stepUpActive"`
-	StepUpExpiresAt *time.Time `json:"stepUpExpiresAt,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	StepUpActive    bool       `json:"step_up_active"`
+	StepUpExpiresAt *time.Time `json:"step_up_expires_at,omitempty"`
+	Current         bool       `json:"current,omitempty"`
 }
 
 // ResolveSession validates a raw session cookie value.

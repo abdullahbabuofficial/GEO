@@ -21,8 +21,9 @@ make soak   # deps + migrate + healthz + enroll/TTL checks
 | `@geo/admin` / `@geo/public` typecheck | PASS |
 | Compose config validation | PASS |
 | Compose soak (`make soak`) | PASS — postgres/redis/core/ingest/camara/sim healthy |
-| Live API wiring (TanStack Query) | PASS — primary user/admin/public pages |
+| Live API wiring (TanStack Query) | PASS — primary user/admin/public + Settings/Notifications/Privacy/Security |
 | Terra Draw circle editor | PASS — packages/maps GeofenceDraw |
+| PMTiles basemap hook | PASS — `resolveBasemapStyle` + optional `VITE_PMTILES_URL` |
 | Bugbot P1 security/infra fixes | Addressed in branch commits |
 | CAMARA production | Disabled (simulator) |
 | GitHub Actions | Blocked by account billing / spending limit |

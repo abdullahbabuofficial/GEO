@@ -63,9 +63,9 @@ Legend: `[x]` done · `[ ]` pending
 - [x] Terra Draw circle geofence editor + keyboard coordinate form
 - [x] Production-shaped geofence/trip/alert handlers + Redis live locations + trust
 - [x] Bugbot P1 infra/security fixes (nginx ws routing, geolocation policy, webhook hardening)
-- [ ] Wire remaining Settings/Notifications/Privacy/Security demo pages
-- [ ] Full self-hosted PMTiles region packs
-- [ ] Full a11y axe suite in CI
+- [x] Wire Settings/Notifications/Privacy/Security to live auth/consents/sessions APIs
+- [x] PMTiles protocol + `resolveBasemapStyle` / `VITE_PMTILES_URL` hook (region packs owner-hosted)
+- [x] Axe smoke Playwright specs (`tests/e2e/specs/axe-smoke.spec.ts`; full CI gated on billing)
 
 ---
 
