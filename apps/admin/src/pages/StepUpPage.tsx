@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { api, isApiClientError, isAuthMe } from '@geo/api-client';
+import { ceremonyRateLimitMessage } from '@geo/api-client/passkey-failure';
 import { ADMIN_ROUTES, resolvePublicLoginURL } from '@geo/config';
 import { Button, StateView } from '@geo/ui';
 import { useAdminStore } from '../store/adminStore';
@@ -9,12 +10,9 @@ import { useAdminStore } from '../store/adminStore';
 const PASSKEY_INCOMPLETE = 'The passkey was not completed. Try again or use recovery.';
 const PASSKEY_HOST =
   'Open this page as localhost to use a passkey. An IP address cannot complete the ceremony.';
-const RATE_LIMITED = 'Too many attempts. Wait a moment and try again.';
-
 function failureMessage(err: unknown): string {
-  if (isApiClientError(err) && (err.status === 429 || err.code === 'rate_limited')) {
-    return RATE_LIMITED;
-  }
+  const limited = ceremonyRateLimitMessage(err);
+  if (limited) return limited;
   if (isApiClientError(err)) {
     return `${err.message}${err.code ? ` (${err.code})` : ''}`;
   }
