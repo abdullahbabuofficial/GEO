@@ -99,10 +99,54 @@ The independent port-gap audit was read against `develop` itself, before this br
 - Playwright with `GEO_E2E_LIVE=1`.
 - A full HTTP ingest latency soak. The load numbers above are in-process.
 
+## Re-gate after dependency upgrades
+
+Go 1.23.12 still had reachable standard-library findings. These are fixed only in Go 1.26, not in 1.24.13:
+
+- Fixed only in go1.26.12: `GO-2026-7052`, `GO-2026-7051`, `GO-2026-7049`, `GO-2026-7039`, `GO-2026-7037` (`net/http`, `mime/multipart`).
+- Fixed in go1.26.9 through go1.26.11, with no 1.24 or 1.25 fix: `GO-2026-6859`, `GO-2026-6809`, `GO-2026-6617`, `GO-2026-6613`, `GO-2026-6612`, `GO-2026-6611`, `GO-2026-6610`, `GO-2026-6608`, `GO-2026-6607`, `GO-2026-6605`, `GO-2026-6603`.
+
+The toolchain is therefore Go 1.26.12 (`go 1.26.12` in the root module; `toolchain go1.26.12` in `infrastructure/go.mod`). `go mod tidy` drops a redundant `toolchain` line from the root module when the compiler is already 1.26.12. CI reads `go-version-file: go.mod`.
+
+| Package | Before | After |
+|---|---|---|
+| Go | 1.23.4 | 1.26.12 |
+| pgx | v5.7.2 | v5.13.0 |
+| chi | v5.2.1 | v5.5.0 |
+| go-redis | v9.7.0 | v9.24.1 |
+| golang.org/x/crypto | v0.34.0 | v0.61.0 |
+| golang.org/x/text | v0.22.0 | v0.45.0 |
+| golang.org/x/sync | v0.11.0 | v0.25.0 |
+| golang.org/x/sys | v0.30.0 | v0.51.0 |
+| klauspost/compress | v1.17.11 | v1.20.2 |
+| golang-jwt/jwt/v5 | v5.2.1 | v5.2.2 |
+| maplibre-gl | 4.7.1 | 5.24.2 |
+| zod | 3.25.76 | 4.6.7 |
+| react-router-dom | 6.30.6 | 7.18.7 |
+| @hookform/resolvers | 3.9.1 | 5.9.2 |
+
+| Check | Before | After |
+|---|---|---|
+| gofmt, vet, build | PASS | PASS |
+| `go test -race -count=1 ./...` with live `geo_app` and Redis | PASS | PASS (`RACE:0` on Go 1.26.12) |
+| OpenAPI test | PASS | PASS |
+| Fuzz, 60s each | PASS at 120s | PASS (`FuzzParseTelemetry` 867,667 execs, `FuzzParseGeoJSONPolygon` 879,506 execs) |
+| govulncheck reachable | 60 on Go 1.23.4; 53 on Go 1.23.12 | 0. No non-reachable findings either |
+| pnpm audit critical / high | 1 critical, 2 high, 7 moderate | 0 total (`No known vulnerabilities found`) |
+| Frontend typecheck, lint, unit tests, build | not re-run | typecheck, lint, package unit tests, and `pnpm build` PASS. `pnpm test` also launches Playwright, which needs the browser install |
+| Playwright `GEO_E2E_LIVE=1` | NOT RUN | RAN against host Vite (5173/5174/5175) and core-api. 276 passed, 18 failed, 18 skipped |
+| Postgres then Redis stop/start | NOT RUN | PASS. Both `readyz` endpoints returned 503 while each dependency was down and 200 after it started |
+
+Playwright failures, all repeated across viewports:
+
+- `map-empty.spec.ts` looks for a group named "Map tools". The page group is `aria-label="Map controls"`. The axe case on that screen failed with the same missing control.
+- `enroll-token.spec.ts` owner bootstrap returned `ok: false` because core-api was pointed at `geo_sentinel`, which already has setup completed.
+- `focus-ring.spec.ts` did not find the expected keyboard outline on some viewports.
+
+Compose `make soak` is still not run. Docker is not available here.
+
 ## Verdict
 
-**NO-GO** as a release candidate.
+**GO to merge this PR into `develop`.** The audit gaps and the dependency re-gate that blocked the branch are closed: race tests, fuzz, OpenAPI, govulncheck (0 reachable), pnpm audit (0 critical, 0 high), and the live Postgres/Redis 503 drill passed.
 
-`develop` at `d0b99ac` is not release-candidate quality: the audit's missing WebAuthn, credential, ceremony, RLS, and Redis checks were real. `qa/develop-gate-d0b99ac` fixes those code gaps and the tests above passed, including a live down/up and RLS no-leak check.
-
-The branch is still not a release candidate. govulncheck reports reachable standard-library issues in Go 1.23.4, pnpm audit reports a critical `maplibre-gl` advisory, Playwright was not run, and the compose soak and live dependency-failure drill were not run. Those are the remaining gates.
+**NO-GO for a production release.** Eighteen Playwright cases failed for the reasons above, and the Compose soak was not run. Those are follow-ups, not reasons to keep the security fixes off `develop`.
