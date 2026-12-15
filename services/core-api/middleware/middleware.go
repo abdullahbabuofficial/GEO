@@ -45,12 +45,16 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-// TrustedRealIP honors X-Forwarded-For / X-Real-IP only when r.RemoteAddr is inside
-// CIDRs configured via GEO_TRUSTED_PROXIES (defaults to loopback 127.0.0.1/32,::1/128).
+// TrustedRealIP honors X-Forwarded-For / X-Real-IP only when r.RemoteAddr is a
+// configured proxy: an address in GEO_TRUSTED_PROXIES, or the current address
+// of a name in GEO_TRUSTED_PROXY_HOSTS (and of any non-CIDR name in
+// GEO_TRUSTED_PROXIES). Defaults to loopback when both are unset. An
+// unresolvable proxy name adds no addresses. Each resolved address is a host
+// route, never a range. A spoofed leftmost XFF hop is ignored.
 func TrustedRealIP(next http.Handler) http.Handler {
+	set := newTrustedProxySet(os.Getenv("GEO_TRUSTED_PROXIES"), os.Getenv("GEO_TRUSTED_PROXY_HOSTS"))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		nets := parseTrustedProxyEnv(os.Getenv("GEO_TRUSTED_PROXIES"))
-		applyTrustedRealIP(r, nets)
+		applyTrustedRealIP(r, set.current())
 		next.ServeHTTP(w, r)
 	})
 }
