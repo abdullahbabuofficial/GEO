@@ -3,16 +3,22 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -94,6 +100,159 @@ func TestPersistGeofenceCommitsAndHonorsRLS(t *testing.T) {
 	if active {
 		t.Fatal("delete discarded")
 	}
+}
+
+// TestConcurrentGeofenceWritesDoNotDeadlock runs overlapping creates through
+// OwnerTransaction. Each request holds its pool connection, sets
+// app.current_owner_id, then takes the geofence cache lock until commit.
+// A pool of two connections and more in-flight writes must finish; the lock
+// must not be acquired before that connection or the requests stall.
+func TestConcurrentGeofenceWritesDoNotDeadlock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	ownerDSN, appDSN, cleanup := startGeoDB(t, ctx)
+	defer cleanup()
+
+	ownerID := uuid.NewString()
+	admin, err := pgx.Connect(ctx, ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	if _, err := admin.Exec(ctx, `INSERT INTO owners (id, display_name) VALUES ($1::uuid, 'Owner')`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := pgxpool.ParseConfig(appDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 2
+	cfg.MinConns = 0
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	store := auth.NewPostgresStore(pool)
+	token, hash, err := auth.NewSessionToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := store.CreateSession(ctx, auth.Session{
+		ID:        uuid.NewString(),
+		OwnerID:   ownerID,
+		TokenHash: hash,
+		CreatedAt: now,
+		ExpiresAt: now.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &auth.Service{
+		Store:      store,
+		RPID:       "localhost",
+		RPOrigins:  []string{"http://localhost"},
+		SessionTTL: time.Hour,
+		StepUpTTL:  10 * time.Minute,
+		CookieName: "geo_session",
+	}
+	api := &API{Auth: svc, Store: store, DB: pool, Resources: NewResourceStore()}
+	h := NewRouter(api, svc)
+
+	const n = 6
+	var wg sync.WaitGroup
+	errCh := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			body, err := json.Marshal(map[string]any{
+				"name": fmt.Sprintf("fence-%d", i),
+				"center": map[string]any{
+					"latitude":  51.5 + float64(i)*0.001,
+					"longitude": -0.12,
+				},
+				"radius_m": 80 + float64(i),
+				"enabled":  i%2 == 0,
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/geofences", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.AddCookie(&http.Cookie{Name: "geo_session", Value: token})
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != http.StatusCreated {
+				errCh <- fmt.Errorf("create %d: status %d body %s", i, rr.Code, rr.Body.String())
+			}
+		}(i)
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("concurrent geofence writes deadlocked while holding the request transaction")
+	}
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
+	}
+	if t.Failed() {
+		return
+	}
+
+	list := api.Resources.ListGeofences(ownerID)
+	if len(list) != n {
+		t.Fatalf("memory has %d geofences", len(list))
+	}
+	disabled := 0
+	for _, g := range list {
+		if !g.Enabled {
+			disabled++
+		}
+		var name string
+		var active bool
+		err := adminQuery(ctx, pool, ownerID, `
+			SELECT name, active FROM geofences WHERE id = $1::uuid
+		`, g.ID, &name, &active)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name != g.Name || active != g.Enabled {
+			t.Fatalf("cache %s enabled=%v; database %s active=%v", g.Name, g.Enabled, name, active)
+		}
+	}
+	if disabled != n/2 {
+		t.Fatalf("disabled in cache = %d", disabled)
+	}
+	var unset int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM geofences`).Scan(&unset); err != nil {
+		t.Fatal(err)
+	}
+	if unset != 0 {
+		t.Fatalf("query without app.current_owner_id saw %d rows", unset)
+	}
+}
+
+// adminQuery reads one geofence as the app role with the owner GUC set.
+func adminQuery(ctx context.Context, pool *pgxpool.Pool, ownerID, sql string, id string, dest ...any) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	return tx.QueryRow(ctx, sql, id).Scan(dest...)
 }
 
 func startGeoDB(t *testing.T, ctx context.Context) (ownerDSN, appDSN string, cleanup func()) {
