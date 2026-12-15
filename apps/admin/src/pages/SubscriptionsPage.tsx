@@ -2,7 +2,11 @@ import { AdminDemoPage } from './AdminDemoPage';
 
 export function SubscriptionsPage() {
   return (
-    <AdminDemoPage title="Subscriptions" description="Network geofence subscription lifecycle.">
+    <AdminDemoPage
+      title="Subscriptions"
+      description="Scaffold sample rows — not live CAMARA subscription state."
+    >
+      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
       <table className="w-full text-left text-sm">
         <thead className="text-text-muted">
           <tr>

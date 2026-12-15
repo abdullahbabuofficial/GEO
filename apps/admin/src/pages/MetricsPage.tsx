@@ -2,7 +2,11 @@ import { AdminDemoPage } from './AdminDemoPage';
 
 export function MetricsPage() {
   return (
-    <AdminDemoPage title="Metrics" description="Ingestion throughput, latency, and errors (no location labels).">
+    <AdminDemoPage
+      title="Metrics"
+      description="Scaffold sample figures only — not live Prometheus data. Wire to /admin/metrics when dashboards ship."
+    >
+      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           ['Ingest p95', '180ms'],

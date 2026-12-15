@@ -1,7 +1,10 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api, isAuthMe } from '@geo/api-client';
 import { APP_NAV, APP_ROUTES } from '@geo/config';
 import { cn, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Button } from '@geo/ui';
 import { useTheme } from '@geo/ui';
+import { SignInRequired } from '../components/SignInRequired';
 
 const icons: Record<string, string> = {
   home: '⌂',
@@ -40,6 +43,24 @@ function NavItems({ className }: { className?: string }) {
 
 export function AppShell() {
   const { theme, setTheme } = useTheme();
+  const meQ = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => api.auth.me(),
+    retry: false,
+  });
+  const signedIn = meQ.isSuccess && isAuthMe(meQ.data);
+
+  if (meQ.isPending || meQ.isLoading) {
+    return (
+      <div className="flex min-h-full items-center justify-center p-6 text-sm text-text-muted">
+        Checking session…
+      </div>
+    );
+  }
+
+  if (!signedIn) {
+    return <SignInRequired />;
+  }
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
