@@ -30,10 +30,11 @@ export function OverviewPage() {
     isAuthBarrierError(metricsQ.error) ||
     isAuthBarrierError(auditQ.error);
 
-  const derivedState = deriveViewState(
-    [healthQ, devicesQ, metricsQ, auditQ],
-    false,
-  );
+  // Prefer a full auth/step-up error over "partial" when some feeds (e.g. devices)
+  // succeed without step-up while admin routes return 403.
+  const derivedState = authBarrier
+    ? 'error'
+    : deriveViewState([healthQ, devicesQ, metricsQ, auditQ], false);
 
   const cards = [
     {

@@ -48,33 +48,39 @@ export function AppShell() {
     queryFn: () => api.auth.me(),
     retry: false,
   });
-  const signedIn = meQ.isSuccess && isAuthMe(meQ.data);
+  // Prefer cached owner data over a later refetch failure (focus/stale invalidation).
+  const signedIn = isAuthMe(meQ.data);
 
-  if (meQ.isPending || meQ.isLoading) {
+  if (!signedIn) {
+    if ((meQ.isPending || meQ.isLoading) && !meQ.data) {
+      return (
+        <div className="flex min-h-full items-center justify-center p-6 text-sm text-text-muted">
+          Checking session…
+        </div>
+      );
+    }
+    if (meQ.isError) {
+      return (
+        <div className="mx-auto flex w-full max-w-lg flex-col gap-4 p-6">
+          <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-text">Session check failed</h1>
+          <p className="text-sm text-text-muted">
+            Could not reach the auth service. Check that core-api is running, then retry.
+          </p>
+          <Button variant="secondary" onClick={() => void meQ.refetch()}>
+            Retry
+          </Button>
+        </div>
+      );
+    }
+    if (meQ.isSuccess) {
+      return <SignInRequired />;
+    }
     return (
       <div className="flex min-h-full items-center justify-center p-6 text-sm text-text-muted">
         Checking session…
       </div>
     );
-  }
-
-  if (meQ.isError) {
-    return (
-      <div className="mx-auto flex w-full max-w-lg flex-col gap-4 p-6">
-        <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-text">Session check failed</h1>
-        <p className="text-sm text-text-muted">
-          Could not reach the auth service. Check that core-api is running, then retry.
-        </p>
-        <Button variant="secondary" onClick={() => void meQ.refetch()}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  if (!signedIn) {
-    return <SignInRequired />;
   }
 
   return (
