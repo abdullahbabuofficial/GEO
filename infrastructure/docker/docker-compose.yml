@@ -59,13 +59,13 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile.golang
       args:
-        SERVICE: core-api
+        PACKAGE: ./services/core-api
     environment:
       <<: *go-env
       CORE_API_ADDR: ":8080"
     expose:
       - "8080"
-    # Distroless: enable HTTP probes once core-api exposes /healthz.
+    # Distroless: HTTP probes via host curl / make soak (no shell in image).
     healthcheck:
       disable: true
 
@@ -75,10 +75,13 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile.golang
       args:
-        SERVICE: ingest-gateway
+        PACKAGE: ./services/ingest-gateway
     environment:
       <<: *go-env
       INGEST_GATEWAY_ADDR: ":8081"
+      # Dev scaffold secret map: device_id:shared_secret (soak uses soak-device).
+      INGEST_DEVICE_SECRETS: ${INGEST_DEVICE_SECRETS:-soak-device:soak-secret}
+      INGEST_LIVE_TOKENS: ${INGEST_LIVE_TOKENS:-dev-live-token:*}
     expose:
       - "8081"
     healthcheck:
@@ -90,12 +93,14 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile.golang
       args:
-        SERVICE: camara-bridge
+        PACKAGE: ./services/camara-bridge
     environment:
       <<: *go-env
       CAMARA_BRIDGE_ADDR: ":8082"
       CAMARA_MODE: ${CAMARA_MODE:-simulator}
       CAMARA_SIMULATOR_URL: ${CAMARA_SIMULATOR_URL:-http://camara-simulator:8090}
+      CAMARA_SIM_CLIENT_ID: ${CAMARA_SIM_CLIENT_ID:-geo-sim-client}
+      CAMARA_SIM_CLIENT_SECRET: ${CAMARA_SIM_CLIENT_SECRET:-geo-sim-secret}
     expose:
       - "8082"
     depends_on:
@@ -109,19 +114,21 @@ services:
       disable: true
 
   camara-simulator:
-    image: python:3.12-alpine
-    working_dir: /app
-    volumes:
-      - ../../simulators/camara:/app:ro
-    command: ["python", "-m", "http.server", "8090"]
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.golang
+      args:
+        PACKAGE: ./simulators/camara
+    environment:
+      CAMARA_SIM_ADDR: ":8090"
+      CAMARA_SIM_CLIENT_ID: ${CAMARA_SIM_CLIENT_ID:-geo-sim-client}
+      CAMARA_SIM_CLIENT_SECRET: ${CAMARA_SIM_CLIENT_SECRET:-geo-sim-secret}
+      CAMARA_SIM_WEBHOOK_SECRET: ${CAMARA_WEBHOOK_SECRET:-dev-webhook-secret}
     expose:
       - "8090"
+    # Distroless: host-side health via make soak / curl localhost:8090/healthz
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
+      disable: true
     restart: unless-stopped
 
   nginx:
@@ -129,7 +136,10 @@ services:
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../nginx/tls:/etc/nginx/tls:ro
-      - ../../apps/public/dist:/usr/share/nginx/html:ro
+      # Multi-root SPA mounts (see nginx locations: / → public, /app → user, /admin → admin)
+      - ../../apps/public/dist:/usr/share/nginx/html/public:ro
+      - ../../apps/user/dist:/usr/share/nginx/html/app:ro
+      - ../../apps/admin/dist:/usr/share/nginx/html/admin:ro
     ports:
       - "${GEO_HTTP_PORT:-8080}:80"
       - "${GEO_HTTPS_PORT:-8443}:443"
