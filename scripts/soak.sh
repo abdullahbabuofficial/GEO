@@ -84,7 +84,8 @@ if [[ "$setup_required" == "true" ]]; then
   if [[ -n "${GEO_RP_ORIGINS:-}" && ",${GEO_RP_ORIGINS}," != *",${SOAK_ORIGIN},"* ]]; then
     SOAK_ORIGIN="${GEO_RP_ORIGINS%%,*}"
   fi
-  go run ./scripts/soakattest \
+  GO_BIN="${GO:-go}"
+  "$GO_BIN" run ./scripts/soakattest \
     -base "$CORE_URL" \
     -token "$BOOTSTRAP_TOKEN" \
     -origin "$SOAK_ORIGIN" \

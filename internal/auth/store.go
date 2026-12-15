@@ -16,7 +16,6 @@ var (
 	ErrStepUpRequired    = errors.New("admin step-up required")
 	ErrInvalidRecovery   = errors.New("invalid recovery code")
 	ErrCeremonyExpired   = errors.New("ceremony expired or missing")
-	ErrTooManyCeremonies = errors.New("too many ceremonies")
 	ErrDeviceRevoked     = errors.New("device revoked")
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrInvalidEnrollment = errors.New("invalid enrollment token")

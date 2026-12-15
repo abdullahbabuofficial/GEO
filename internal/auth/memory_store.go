@@ -266,13 +266,29 @@ func (m *MemoryStore) pruneCeremoniesLocked(now time.Time) {
 	}
 }
 
+func (m *MemoryStore) evictOldestCeremonyLocked() {
+	var oldestID string
+	var oldest time.Time
+	for id, c := range m.ceremonies {
+		if oldestID == "" || c.ExpiresAt.Before(oldest) {
+			oldestID = id
+			oldest = c.ExpiresAt
+		}
+	}
+	if oldestID != "" {
+		delete(m.ceremonies, oldestID)
+	}
+}
+
 func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now().UTC()
 	m.pruneCeremoniesLocked(now)
 	if _, replacing := m.ceremonies[c.ID]; !replacing && len(m.ceremonies) >= maxOutstandingCeremonies {
-		return ErrTooManyCeremonies
+		// Drop the oldest challenge instead of refusing the new one. Login and
+		// setup stay available when unauthenticated clients fill the table.
+		m.evictOldestCeremonyLocked()
 	}
 	m.ceremonies[c.ID] = c
 	return nil

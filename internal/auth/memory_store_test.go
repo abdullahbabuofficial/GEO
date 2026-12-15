@@ -85,16 +85,21 @@ func TestCeremonyExpiryIsPrunedAndCapped(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "live", got.ID)
 
+	base := time.Now().UTC().Add(time.Minute)
 	for i := 0; i < 64; i++ {
 		require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
 			ID:        fmt.Sprintf("live-%d", i),
-			ExpiresAt: time.Now().UTC().Add(time.Minute),
+			ExpiresAt: base.Add(time.Duration(i) * time.Second),
 			Challenge: []byte{byte(i)},
 		}))
 	}
-	err = store.SaveCeremony(ctx, auth.Ceremony{
+	require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
 		ID:        "one-too-many",
-		ExpiresAt: time.Now().UTC().Add(time.Minute),
-	})
-	require.ErrorIs(t, err, auth.ErrTooManyCeremonies)
+		ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
+	}))
+	_, err = store.TakeCeremony(ctx, "live-0")
+	require.ErrorIs(t, err, auth.ErrCeremonyExpired)
+	got, err = store.TakeCeremony(ctx, "one-too-many")
+	require.NoError(t, err)
+	require.Equal(t, "one-too-many", got.ID)
 }
