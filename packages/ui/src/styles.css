@@ -18,6 +18,17 @@
   --critical: #fb7185;
   --text: #f8fafc;
   --text-muted: #a4b3c7;
+  --bg-rgb: 8 13 24;
+  --surface-rgb: 16 24 39;
+  --surface-elevated-rgb: 23 34 53;
+  --accent-rgb: 56 189 248;
+  --on-accent-rgb: 8 13 24;
+  --accent-2-rgb: 20 184 166;
+  --success-rgb: 52 211 153;
+  --warning-rgb: 251 191 36;
+  --critical-rgb: 251 113 133;
+  --text-rgb: 248 250 252;
+  --text-muted-rgb: 164 179 199;
   --border: rgba(164, 179, 199, 0.16);
   --ring: rgba(56, 189, 248, 0.45);
   color-scheme: dark;
@@ -35,6 +46,17 @@
   --critical: #9f1239;
   --text: #0f172a;
   --text-muted: #475569;
+  --bg-rgb: 241 245 249;
+  --surface-rgb: 255 255 255;
+  --surface-elevated-rgb: 232 238 246;
+  --accent-rgb: 3 105 161;
+  --on-accent-rgb: 248 250 252;
+  --accent-2-rgb: 15 118 110;
+  --success-rgb: 6 95 70;
+  --warning-rgb: 146 64 14;
+  --critical-rgb: 159 18 57;
+  --text-rgb: 15 23 42;
+  --text-muted-rgb: 71 85 105;
   --border: rgba(15, 23, 42, 0.12);
   --ring: rgba(3, 105, 161, 0.4);
   color-scheme: light;
@@ -52,24 +74,34 @@ body,
   min-height: 100%;
 }
 
+html,
 body {
-  margin: 0;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  background:
+  background-color: var(--bg);
+  background-image:
     radial-gradient(1200px 600px at 12% -10%, rgba(56, 189, 248, 0.12), transparent 55%),
     radial-gradient(900px 500px at 90% 0%, rgba(20, 184, 166, 0.1), transparent 50%),
     linear-gradient(180deg, #0a1222 0%, var(--bg) 40%, #060a12 100%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-[data-theme='light'] body,
-[data-theme='light'] {
-  background:
+[data-theme='light'],
+[data-theme='light'] body {
+  background-color: var(--bg);
+  background-image:
     radial-gradient(1000px 500px at 10% -5%, rgba(3, 105, 161, 0.08), transparent 50%),
     radial-gradient(800px 400px at 95% 0%, rgba(15, 118, 110, 0.08), transparent 45%),
     linear-gradient(180deg, #eef4fb 0%, var(--bg) 45%, #e2e8f0 100%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
 
 @media (prefers-reduced-motion: reduce) {
