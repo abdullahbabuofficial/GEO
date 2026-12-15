@@ -86,20 +86,76 @@ func TestCeremonyExpiryIsPrunedAndCapped(t *testing.T) {
 	require.Equal(t, "live", got.ID)
 
 	base := time.Now().UTC().Add(time.Minute)
-	for i := 0; i < 64; i++ {
+	for i := 0; i < 48; i++ {
 		require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
 			ID:        fmt.Sprintf("live-%d", i),
+			Kind:      auth.CeremonyLogin,
 			ExpiresAt: base.Add(time.Duration(i) * time.Second),
 			Challenge: []byte{byte(i)},
 		}))
 	}
-	require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
+	err = store.SaveCeremony(ctx, auth.Ceremony{
 		ID:        "one-too-many",
+		Kind:      auth.CeremonyLogin,
 		ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
-	}))
-	_, err = store.TakeCeremony(ctx, "live-0")
-	require.ErrorIs(t, err, auth.ErrCeremonyExpired)
-	got, err = store.TakeCeremony(ctx, "one-too-many")
+	})
+	require.ErrorIs(t, err, auth.ErrTooManyCeremonies)
+	got, err = store.TakeCeremony(ctx, "live-0")
 	require.NoError(t, err)
-	require.Equal(t, "one-too-many", got.ID)
+	require.Equal(t, "live-0", got.ID)
+}
+
+func TestFloodFromOneIPDoesNotEvictAnother(t *testing.T) {
+	ctx := context.Background()
+	store := auth.NewMemoryStore()
+	exp := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
+		ID: "owner", Kind: auth.CeremonyLogin, ClientIP: "203.0.113.10", ExpiresAt: exp, Challenge: []byte{1},
+	}))
+	var denied bool
+	for i := 0; i < 20; i++ {
+		err := store.SaveCeremony(ctx, auth.Ceremony{
+			ID:        fmt.Sprintf("flood-%d", i),
+			Kind:      auth.CeremonyLogin,
+			ClientIP:  "203.0.113.20",
+			ExpiresAt: exp,
+			Challenge: []byte{2},
+		})
+		if err != nil {
+			require.ErrorIs(t, err, auth.ErrTooManyCeremonies)
+			denied = true
+		}
+	}
+	require.True(t, denied)
+	got, err := store.TakeCeremony(ctx, "owner")
+	require.NoError(t, err)
+	require.Equal(t, "owner", got.ID)
+}
+
+func TestAnonymousFloodDoesNotTouchAuthenticatedCeremony(t *testing.T) {
+	ctx := context.Background()
+	store := auth.NewMemoryStore()
+	exp := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
+		ID: "step", Kind: auth.CeremonyStepUp, Authenticated: true, ClientIP: "203.0.113.10", ExpiresAt: exp, Challenge: []byte{1},
+	}))
+	for i := 0; i < 30; i++ {
+		_ = store.SaveCeremony(ctx, auth.Ceremony{
+			ID:        fmt.Sprintf("anon-%d", i),
+			Kind:      auth.CeremonyBootstrap,
+			ClientIP:  "203.0.113.99",
+			ExpiresAt: exp,
+			Challenge: []byte{9},
+		})
+	}
+	got, err := store.TakeCeremony(ctx, "step")
+	require.NoError(t, err)
+	require.Equal(t, auth.CeremonyStepUp, got.Kind)
+
+	require.NoError(t, store.SaveCeremony(ctx, auth.Ceremony{
+		ID: "reg", Kind: auth.CeremonyRegister, Authenticated: true, ClientIP: "203.0.113.10", ExpiresAt: exp, Challenge: []byte{3},
+	}))
+	reg, err := store.TakeCeremony(ctx, "reg")
+	require.NoError(t, err)
+	require.Equal(t, auth.CeremonyRegister, reg.Kind)
 }

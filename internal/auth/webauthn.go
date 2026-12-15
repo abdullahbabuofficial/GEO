@@ -70,11 +70,13 @@ func (s *Service) BeginRegistration(ctx context.Context, ownerID string) (*Publi
 	}
 	id := uuid.NewString()
 	c := Ceremony{
-		ID:        id,
-		Kind:      CeremonyRegister,
-		OwnerID:   ownerID,
-		Challenge: raw,
-		ExpiresAt: time.Now().UTC().Add(s.CeremonyTTL),
+		ID:            id,
+		Kind:          CeremonyRegister,
+		OwnerID:       ownerID,
+		Challenge:     raw,
+		ExpiresAt:     time.Now().UTC().Add(s.CeremonyTTL),
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: true,
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
@@ -162,12 +164,14 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 	}
 	id := uuid.NewString()
 	c := Ceremony{
-		ID:        id,
-		Kind:      kind,
-		OwnerID:   owner.ID,
-		Challenge: raw,
-		ExpiresAt: time.Now().UTC().Add(s.CeremonyTTL),
-		StepUp:    stepUp,
+		ID:            id,
+		Kind:          kind,
+		OwnerID:       owner.ID,
+		Challenge:     raw,
+		ExpiresAt:     time.Now().UTC().Add(s.CeremonyTTL),
+		StepUp:        stepUp,
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: stepUp && SessionBound(ctx),
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err

@@ -154,6 +154,7 @@ func (s *Service) BeginBootstrap(ctx context.Context, displayName string) (*Publ
 		OwnerID:   ownerID,
 		Challenge: raw,
 		ExpiresAt: time.Now().UTC().Add(s.CeremonyTTL),
+		ClientIP:  ClientIPFrom(ctx),
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err

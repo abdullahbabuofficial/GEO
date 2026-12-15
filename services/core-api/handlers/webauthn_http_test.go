@@ -1,8 +1,11 @@
 package handlers_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
@@ -131,6 +134,60 @@ func TestBootstrapRejectsFakePublicKeyHTTP(t *testing.T) {
 	require.NoError(t, json.Unmarshal(me.Body.Bytes(), &meBody))
 	require.Equal(t, false, meBody["setup_completed"])
 	require.Equal(t, true, meBody["setup_required"])
+}
+
+func TestFloodFromOneIPDoesNotEvictAnotherHTTP(t *testing.T) {
+	_, svc, h := testAPI(t)
+	bootstrapHTTP(t, h, svc)
+
+	owner := doJSONFrom(t, h, http.MethodPost, "/api/v1/auth/login/options", map[string]any{}, nil, "203.0.113.10:1000", "")
+	require.Equal(t, http.StatusOK, owner.Code, owner.Body.String())
+	var opts auth.PublicKeyCredentialRequestOptions
+	require.NoError(t, json.Unmarshal(owner.Body.Bytes(), &opts))
+
+	saw429 := false
+	for i := 0; i < 12; i++ {
+		// Spoofed X-Forwarded-For must not move this flood onto the owner's address.
+		rr := doJSONFrom(t, h, http.MethodPost, "/api/v1/auth/login/options", map[string]any{}, nil, "203.0.113.20:1000", "203.0.113.10")
+		switch rr.Code {
+		case http.StatusOK:
+		case http.StatusTooManyRequests:
+			saw429 = true
+			require.Contains(t, rr.Body.String(), "rate_limited")
+		default:
+			t.Fatalf("flood status %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	require.True(t, saw429)
+
+	kept := doJSONFrom(t, h, http.MethodPost, "/api/v1/auth/login/verify", map[string]any{
+		"ceremonyId": opts.CeremonyID,
+	}, nil, "203.0.113.10:1000", "203.0.113.20")
+	require.Equal(t, http.StatusUnauthorized, kept.Code, kept.Body.String())
+}
+
+func doJSONFrom(t *testing.T, h http.Handler, method, path string, body any, cookies []*http.Cookie, remote, forwardedFor string) *httptest.ResponseRecorder {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		require.NoError(t, err)
+		rdr = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, rdr)
+	req.RemoteAddr = remote
+	if forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	return out
 }
 
 func beginLoginHTTP(t *testing.T, h http.Handler, stepUp bool, cookies []*http.Cookie) auth.PublicKeyCredentialRequestOptions {

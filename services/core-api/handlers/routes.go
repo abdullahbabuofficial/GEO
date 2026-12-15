@@ -17,7 +17,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(chimw.RealIP)
+	r.Use(middleware.TrustedRealIP)
 	r.Use(chimw.Recoverer)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.SecurityHeaders)

@@ -143,7 +143,7 @@ func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
 		DisplayName string `json:"display_name"`
 	}
 	_ = decodeJSON(r, &body)
-	opts, err := a.Auth.BeginBootstrap(r.Context(), body.DisplayName)
+	opts, err := a.Auth.BeginBootstrap(auth.WithClientIP(r.Context(), middleware.ClientIP(r)), body.DisplayName)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -183,7 +183,7 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	opts, err := a.Auth.BeginRegistration(r.Context(), sess.OwnerID)
+	opts, err := a.Auth.BeginRegistration(auth.WithClientIP(r.Context(), middleware.ClientIP(r)), sess.OwnerID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -222,7 +222,11 @@ type loginOptionsReq struct {
 func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 	var req loginOptionsReq
 	_ = decodeJSON(r, &req)
-	opts, err := a.Auth.BeginLogin(r.Context(), req.StepUp)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	if req.StepUp && middleware.SessionFrom(r.Context()) != nil {
+		ctx = auth.WithSessionBound(ctx)
+	}
+	opts, err := a.Auth.BeginLogin(ctx, req.StepUp)
 	if err != nil {
 		writeError(w, err)
 		return

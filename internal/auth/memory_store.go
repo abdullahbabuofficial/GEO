@@ -11,29 +11,31 @@ import (
 
 // MemoryStore is a concurrency-safe in-memory Store for tests and local fallback.
 type MemoryStore struct {
-	mu           sync.RWMutex
-	setup        SetupState
-	owner        *Owner
-	credentials  map[string]Credential // by credential uuid
-	credByBytes  map[string]string     // hex(credentialID) -> uuid
-	recovery     []RecoveryCode
-	sessions     map[string]Session // by session id
-	sessByHash   map[string]string  // hex(tokenHash) -> session id
-	ceremonies   map[string]Ceremony
-	devices      map[string]Device
-	enrollByHash map[string]string // hex(enrollment hash) -> device id
+	mu            sync.RWMutex
+	setup         SetupState
+	owner         *Owner
+	credentials   map[string]Credential // by credential uuid
+	credByBytes   map[string]string     // hex(credentialID) -> uuid
+	recovery      []RecoveryCode
+	sessions      map[string]Session // by session id
+	sessByHash    map[string]string  // hex(tokenHash) -> session id
+	ceremonies    map[string]Ceremony
+	ceremonyRates map[string]*ceremonyRate
+	devices       map[string]Device
+	enrollByHash  map[string]string // hex(enrollment hash) -> device id
 }
 
 // NewMemoryStore constructs an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		credentials:  make(map[string]Credential),
-		credByBytes:  make(map[string]string),
-		sessions:     make(map[string]Session),
-		sessByHash:   make(map[string]string),
-		ceremonies:   make(map[string]Ceremony),
-		devices:      make(map[string]Device),
-		enrollByHash: make(map[string]string),
+		credentials:   make(map[string]Credential),
+		credByBytes:   make(map[string]string),
+		sessions:      make(map[string]Session),
+		sessByHash:    make(map[string]string),
+		ceremonies:    make(map[string]Ceremony),
+		ceremonyRates: make(map[string]*ceremonyRate),
+		devices:       make(map[string]Device),
+		enrollByHash:  make(map[string]string),
 	}
 }
 
@@ -254,9 +256,22 @@ func (m *MemoryStore) SetStepUp(ctx context.Context, sessionID string, expiresAt
 	return nil
 }
 
-// maxOutstandingCeremonies bounds unexpired challenges kept in memory.
-// Expired rows are dropped on every save, so a client cannot retain them forever.
-const maxOutstandingCeremonies = 64
+const (
+	// Anonymous login and bootstrap share one budget. Step-up and registration
+	// share another, so an anonymous flood cannot consume them.
+	maxAnonymousCeremonies     = 48
+	maxAuthenticatedCeremonies = 16
+	// maxOutstandingCeremonies is the memory backstop across both budgets.
+	maxOutstandingCeremonies     = maxAnonymousCeremonies + maxAuthenticatedCeremonies
+	anonymousCeremoniesPerIP     = 8
+	authenticatedCeremoniesPerIP = 30
+	ceremonyRateWindow           = time.Minute
+)
+
+type ceremonyRate struct {
+	anonymous     []time.Time
+	authenticated []time.Time
+}
 
 func (m *MemoryStore) pruneCeremoniesLocked(now time.Time) {
 	for id, c := range m.ceremonies {
@@ -266,18 +281,25 @@ func (m *MemoryStore) pruneCeremoniesLocked(now time.Time) {
 	}
 }
 
-func (m *MemoryStore) evictOldestCeremonyLocked() {
-	var oldestID string
-	var oldest time.Time
-	for id, c := range m.ceremonies {
-		if oldestID == "" || c.ExpiresAt.Before(oldest) {
-			oldestID = id
-			oldest = c.ExpiresAt
+func pruneRate(stamps []time.Time, now time.Time) []time.Time {
+	out := stamps[:0]
+	for _, ts := range stamps {
+		if now.Sub(ts) < ceremonyRateWindow {
+			out = append(out, ts)
 		}
 	}
-	if oldestID != "" {
-		delete(m.ceremonies, oldestID)
+	return out
+}
+
+func (m *MemoryStore) countCeremonyClassesLocked() (anonymous, authenticated int) {
+	for _, c := range m.ceremonies {
+		if c.Authenticated {
+			authenticated++
+			continue
+		}
+		anonymous++
 	}
+	return anonymous, authenticated
 }
 
 func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
@@ -285,10 +307,45 @@ func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 	defer m.mu.Unlock()
 	now := time.Now().UTC()
 	m.pruneCeremoniesLocked(now)
-	if _, replacing := m.ceremonies[c.ID]; !replacing && len(m.ceremonies) >= maxOutstandingCeremonies {
-		// Drop the oldest challenge instead of refusing the new one. Login and
-		// setup stay available when unauthenticated clients fill the table.
-		m.evictOldestCeremonyLocked()
+	if _, replacing := m.ceremonies[c.ID]; replacing {
+		m.ceremonies[c.ID] = c
+		return nil
+	}
+	authn := c.Authenticated
+	if c.ClientIP != "" {
+		rate := m.ceremonyRates[c.ClientIP]
+		if rate == nil {
+			rate = &ceremonyRate{}
+			m.ceremonyRates[c.ClientIP] = rate
+		}
+		if authn {
+			rate.authenticated = pruneRate(rate.authenticated, now)
+			if len(rate.authenticated) >= authenticatedCeremoniesPerIP {
+				return ErrTooManyCeremonies
+			}
+		} else {
+			rate.anonymous = pruneRate(rate.anonymous, now)
+			if len(rate.anonymous) >= anonymousCeremoniesPerIP {
+				return ErrTooManyCeremonies
+			}
+		}
+	}
+	anonN, authN := m.countCeremonyClassesLocked()
+	switch {
+	case authn && authN >= maxAuthenticatedCeremonies:
+		return ErrTooManyCeremonies
+	case !authn && anonN >= maxAnonymousCeremonies:
+		return ErrTooManyCeremonies
+	case len(m.ceremonies) >= maxOutstandingCeremonies:
+		return ErrTooManyCeremonies
+	}
+	if c.ClientIP != "" {
+		rate := m.ceremonyRates[c.ClientIP]
+		if authn {
+			rate.authenticated = append(rate.authenticated, now)
+		} else {
+			rate.anonymous = append(rate.anonymous, now)
+		}
 	}
 	m.ceremonies[c.ID] = c
 	return nil
