@@ -103,10 +103,9 @@ func TestPersistGeofenceCommitsAndHonorsRLS(t *testing.T) {
 }
 
 // TestConcurrentGeofenceWritesDoNotDeadlock runs overlapping creates through
-// OwnerTransaction. Each request holds its pool connection, sets
-// app.current_owner_id, then takes the geofence cache lock until commit.
-// A pool of two connections and more in-flight writes must finish; the lock
-// must not be acquired before that connection or the requests stall.
+// OwnerTransaction. Each request sets app.current_owner_id on its own
+// connection and commits before the cache lock is taken. A pool of two
+// connections and more in-flight writes must finish.
 func TestConcurrentGeofenceWritesDoNotDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -219,15 +218,16 @@ func TestConcurrentGeofenceWritesDoNotDeadlock(t *testing.T) {
 			disabled++
 		}
 		var name string
-		var active bool
+		var active, enabled bool
 		err := adminQuery(ctx, pool, ownerID, `
-			SELECT name, active FROM geofences WHERE id = $1::uuid
-		`, g.ID, &name, &active)
+			SELECT name, active, COALESCE((metadata->>'enabled')::boolean, true)
+			FROM geofences WHERE id = $1::uuid
+		`, g.ID, &name, &active, &enabled)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name != g.Name || active != g.Enabled {
-			t.Fatalf("cache %s enabled=%v; database %s active=%v", g.Name, g.Enabled, name, active)
+		if name != g.Name || !active || enabled != g.Enabled {
+			t.Fatalf("cache %s enabled=%v; database %s active=%v enabled=%v", g.Name, g.Enabled, name, active, enabled)
 		}
 	}
 	if disabled != n/2 {
