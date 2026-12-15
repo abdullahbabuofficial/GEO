@@ -130,11 +130,19 @@ test.describe("passkey ceremony stays on the page", () => {
       return route.continue();
     });
 
+    const onLocalhost = new URL(PUBLIC_BASE).hostname === "localhost";
+    if (onLocalhost) {
+      await page.addInitScript(() => {
+        if (!navigator.credentials) return;
+        navigator.credentials.create = () =>
+          Promise.reject(new DOMException("The operation was aborted.", "NotAllowedError"));
+      });
+    }
     await page.goto(`${PUBLIC_BASE}/setup`);
     await page.getByLabel("Bootstrap token").fill("bootstrap-token");
     await page.getByLabel("Display name").fill("Owner");
     await page.getByRole("button", { name: "Create owner & register passkey" }).click();
-    await expect(page.getByRole("alert")).toHaveText(PASSKEY_HOST);
+    await expect(page.getByRole("alert")).toHaveText(onLocalhost ? PASSKEY_INCOMPLETE : PASSKEY_HOST);
     await expect(page).toHaveURL(/\/setup$/);
     expect(setupBodies).toEqual([]);
     expect(setupBodies.join("")).not.toContain("scaffold");
