@@ -136,12 +136,11 @@ test.describe("UXP-05 focus rings", () => {
       await installSessionFixture(page);
     }
     await page.goto(`${USER_BASE}/app/settings`);
-    const theme = page.getByRole("button", { name: /^Theme/ });
+    let theme = page.getByRole("button", { name: /^Theme/ });
     if (!(await theme.isVisible().catch(() => false))) {
-      await page.goto(`${PUBLIC_BASE}/login`);
-      await page.getByRole("button", { name: "Continue with passkey" }).click({ noWaitAfter: true });
-      await page.waitForTimeout(2000);
+      await installSessionFixture(page);
       await page.goto(`${USER_BASE}/app/settings`);
+      theme = page.getByRole("button", { name: /^Theme/ });
     }
     await expect(theme).toBeVisible();
 

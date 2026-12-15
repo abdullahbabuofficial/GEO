@@ -1,51 +1,40 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
-const BOOTSTRAP = process.env.GEO_OWNER_BOOTSTRAP_TOKEN ?? "";
-const WIDTHS = new Set(["mobile-360", "tablet-768", "laptop-1280"]);
+const USER_BASE = "http://localhost:5174";
+const PUBLIC_BASE = "http://localhost:5173";
+const BOOTSTRAP = process.env.GEO_OWNER_BOOTSTRAP_TOKEN ?? "uxp02-bootstrap-token";
+const WIDTHS = [360, 768, 1280] as const;
 
-async function signIn(page: Page) {
-  const result = await page.evaluate(async (bootstrap) => {
-    await fetch("/api/v1/auth/me", { credentials: "include" });
-    const csrf = decodeURIComponent(
-      document.cookie.match(/(?:^|; )geo_csrf=([^;]*)/)?.[1] ?? "",
-    );
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (csrf) headers["X-CSRF-Token"] = csrf;
+async function signInWithPasskey(page: Page) {
+  const client = await page.context().newCDPSession(page);
+  await client.send("WebAuthn.enable");
+  await client.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 
-    if (bootstrap) {
-      const setup = await fetch("/api/v1/auth/setup", {
-        method: "POST",
-        credentials: "include",
-        headers,
-        body: JSON.stringify({
-          bootstrap_token: bootstrap,
-          display_name: "Owner",
-          attestation: { type: "public-key" },
-        }),
-      });
-      if (setup.ok) return { ok: true };
-    }
+  await page.goto(`${PUBLIC_BASE}/setup`, { waitUntil: "networkidle" });
+  const token = page.getByLabel("Bootstrap token");
+  const already = page.getByRole("heading", { name: "Setup already complete" });
+  await expect(token.or(already)).toBeVisible();
+  if (await token.isVisible()) {
+    await token.fill(BOOTSTRAP);
+    await page.getByLabel("Display name").fill("Owner");
+    await page.getByRole("button", { name: "Create owner & register passkey" }).click();
+    await expect(page.getByRole("heading", { name: "Owner created" })).toBeVisible({ timeout: 20_000 });
+  }
 
-    const opt = await fetch("/api/v1/auth/login/options", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: "{}",
-    });
-    const options = (await opt.json()) as { ceremonyId?: string; session_challenge_id?: string };
-    const ceremonyId = options.ceremonyId || options.session_challenge_id || "";
-    const verify = await fetch("/api/v1/auth/login/verify", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: JSON.stringify({ ceremonyId, credentialId: "scaffold" }),
-    });
-    return { ok: verify.ok };
-  }, BOOTSTRAP);
-
-  expect(result.ok, "owner session").toBe(true);
+  await page.goto(`${PUBLIC_BASE}/login`);
+  await page.getByRole("button", { name: "Continue with passkey" }).click();
+  await page.waitForURL(/:5174\/app/, { timeout: 20_000 });
 }
 
 test.describe("enrollment token", () => {
@@ -57,12 +46,14 @@ test.describe("enrollment token", () => {
       !process.env.GEO_E2E_LIVE,
       "Set GEO_E2E_LIVE=1 with core-api and the user app running",
     );
-    test.skip(!WIDTHS.has(testInfo.project.name), "Runs at 360, 768, and 1280");
+    test.skip(testInfo.project.name !== "laptop-1280", "One passkey signs in, then the test checks 360, 768, and 1280");
 
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto(`${USER_BASE}/app/enroll`, { waitUntil: "networkidle" });
-    await signIn(page);
-    await page.reload({ waitUntil: "networkidle" });
+    await signInWithPasskey(page);
+
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: width === 360 ? 740 : width === 768 ? 1024 : 800 });
+      await page.goto(`${USER_BASE}/app/enroll`, { waitUntil: "networkidle" });
 
     const start = page.getByRole("button", { name: "Start enrollment" });
     await expect(start).toBeVisible();
@@ -102,5 +93,6 @@ test.describe("enrollment token", () => {
       ["critical", "serious"].includes(violation.impact ?? ""),
     );
     expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+    }
   });
 });
