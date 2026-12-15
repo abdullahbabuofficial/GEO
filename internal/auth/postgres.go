@@ -20,6 +20,11 @@ import (
 // serve auth. Callers must fail closed (HTTP 503). Do not substitute memory.
 var ErrDBUnavailable = errors.New("database unavailable")
 
+// ErrRoleBypassesRLS means the runtime role is a superuser or has BYPASSRLS.
+// Startup must exit. Serving 503 would leave liveness green while a later
+// config change could connect with row level security bypassed.
+var ErrRoleBypassesRLS = errors.New("runtime role bypasses row level security")
+
 // singleOwnerLock serializes bootstrap so two setups cannot both insert.
 const singleOwnerLock int64 = 714202
 
@@ -73,7 +78,7 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 	if super || bypass {
 		pool.Close()
 		log.Printf("postgres open: runtime role bypasses row level security")
-		return nil, nil, fmt.Errorf("%w: runtime role is superuser or bypasses row level security", ErrDBUnavailable)
+		return nil, nil, fmt.Errorf("%w: %w", ErrDBUnavailable, ErrRoleBypassesRLS)
 	}
 	return &PostgresStore{pool: pool}, pool, nil
 }

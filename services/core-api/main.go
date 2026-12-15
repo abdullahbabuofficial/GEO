@@ -20,6 +20,9 @@ func main() {
 	ctx := context.Background()
 	store, pool, err := auth.OpenStore(ctx)
 	if err != nil {
+		if refuseToStart(err) {
+			log.Fatalf("refusing to start: runtime role is superuser or bypasses row level security")
+		}
 		if errors.Is(err, auth.ErrDBUnavailable) {
 			// DATABASE_URL is set but Postgres cannot be used. Do not serve
 			// sessions from memory. Setup and login return 503.
@@ -118,6 +121,11 @@ func main() {
 	if rdb != nil {
 		_ = rdb.Close()
 	}
+}
+
+// refuseToStart reports whether the process must exit instead of listening.
+func refuseToStart(err error) bool {
+	return errors.Is(err, auth.ErrRoleBypassesRLS)
 }
 
 func isProduction() bool {
