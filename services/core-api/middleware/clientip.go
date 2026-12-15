@@ -1,11 +1,13 @@
 package middleware
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -74,10 +76,12 @@ func peerIP(remoteAddr string) string {
 type trustedProxies struct {
 	static []*net.IPNet
 	hosts  []string
+	lookup func(context.Context, string) ([]string, error)
 
-	mu       sync.Mutex
-	resolved []*net.IPNet
-	until    time.Time
+	mu         sync.Mutex
+	resolved   []*net.IPNet
+	until      time.Time
+	refreshing atomic.Bool
 }
 
 func newTrustedProxies(cidrs, hosts string) *trustedProxies {
@@ -87,7 +91,15 @@ func newTrustedProxies(cidrs, hosts string) *trustedProxies {
 			names = append(names, host)
 		}
 	}
-	return &trustedProxies{static: parseTrustedProxies(cidrs), hosts: names}
+	set := &trustedProxies{
+		static: parseTrustedProxies(cidrs),
+		hosts:  names,
+		lookup: net.DefaultResolver.LookupHost,
+	}
+	if len(names) == 0 {
+		set.until = time.Now().Add(24 * time.Hour)
+	}
+	return set
 }
 
 func (t *trustedProxies) current() []*net.IPNet {
@@ -95,26 +107,52 @@ func (t *trustedProxies) current() []*net.IPNet {
 		return nil
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	now := time.Now()
-	if now.Before(t.until) {
-		return append(append([]*net.IPNet{}, t.static...), t.resolved...)
+	fresh := time.Now().Before(t.until)
+	out := append(append([]*net.IPNet{}, t.static...), t.resolved...)
+	t.mu.Unlock()
+	if !fresh && t.refreshing.CompareAndSwap(false, true) {
+		go func() {
+			defer t.refreshing.Store(false)
+			t.refresh()
+		}()
 	}
-	var resolved []*net.IPNet
-	for _, host := range t.hosts {
-		ips, err := net.LookupHost(host)
+	return out
+}
+
+func (t *trustedProxies) refresh() {
+	t.mu.Lock()
+	hosts := append([]string(nil), t.hosts...)
+	lookup := t.lookup
+	t.mu.Unlock()
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupHost
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	var next []*net.IPNet
+	okN := 0
+	for _, host := range hosts {
+		ips, err := lookup(ctx, host)
 		if err != nil {
 			continue
 		}
+		okN++
 		for _, raw := range ips {
 			if ip := net.ParseIP(raw); ip != nil {
-				resolved = append(resolved, ipNet(ip))
+				next = append(next, ipNet(ip))
 			}
 		}
 	}
-	t.resolved = resolved
-	t.until = now.Add(30 * time.Second)
-	return append(append([]*net.IPNet{}, t.static...), t.resolved...)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if okN > 0 {
+		t.resolved = next
+		t.until = time.Now().Add(30 * time.Second)
+		return
+	}
+	// Keep the last good addresses. A miss must not replace them with nothing,
+	// and it must be retried soon instead of cached for the success interval.
+	t.until = time.Now().Add(time.Second)
 }
 
 func parseTrustedProxies(raw string) []*net.IPNet {
