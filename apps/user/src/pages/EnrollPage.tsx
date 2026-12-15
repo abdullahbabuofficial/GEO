@@ -190,9 +190,12 @@ export function EnrollPage() {
                   {enrollment.view.enrollmentToken}
                 </code>
               </div>
-              <p className="text-xs font-medium text-warning">
+              <time
+                dateTime={enrollment.view.expiresAt}
+                className="text-xs font-medium text-warning"
+              >
                 Expires {formattedExpiry}
-              </p>
+              </time>
             </>
           ) : (
             <p className="geo-mono text-xs text-text-muted">

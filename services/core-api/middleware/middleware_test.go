@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
+	"github.com/abdullahbabuofficial/GEO/services/core-api/handlers"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -342,4 +344,107 @@ func TestRecoveryLimiterReturns429OnSixthFailure(t *testing.T) {
 	require.NotEmpty(t, rr6.Header().Get("Retry-After"))
 	require.Contains(t, rr6.Body.String(), "rate_limited")
 	require.Contains(t, rr6.Body.String(), "too_many_recovery_attempts")
+}
+
+type dbDownStore struct {
+	*auth.MemoryStore
+}
+
+func (dbDownStore) GetSessionByTokenHash(context.Context, []byte) (*auth.Session, error) {
+	return nil, auth.ErrDBUnavailable
+}
+
+func TestSessionMiddlewareDatabaseOutageIs503(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      dbDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	called := false
+	h := middleware.Session(svc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	public := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	public.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	publicRR := httptest.NewRecorder()
+	h.ServeHTTP(publicRR, public)
+	require.True(t, called, "a public route still runs when the session store is down")
+	require.Equal(t, http.StatusOK, publicRR.Code)
+
+	called = false
+	protected := middleware.Session(svc)(middleware.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	})))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	protected.ServeHTTP(rr, req)
+	require.False(t, called)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+
+	called = false
+	plain := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	plainRR := httptest.NewRecorder()
+	h.ServeHTTP(plainRR, plain)
+	require.True(t, called)
+	require.Equal(t, http.StatusOK, plainRR.Code)
+}
+
+func TestLogoutKeepsCookieWhenSessionStoreIsDown(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      dbDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	api := &handlers.API{Auth: svc, Store: svc.Store}
+	h := middleware.Session(svc)(http.HandlerFunc(api.Logout))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+	for _, c := range rr.Result().Cookies() {
+		require.NotContains(t, c.Name, "geo_session")
+	}
+}
+
+type revokeDownStore struct {
+	*auth.MemoryStore
+}
+
+func (revokeDownStore) GetSessionByTokenHash(context.Context, []byte) (*auth.Session, error) {
+	exp := time.Now().Add(time.Hour)
+	return &auth.Session{ID: "sess-1", OwnerID: "owner-1", ExpiresAt: exp}, nil
+}
+
+func (revokeDownStore) RevokeSession(context.Context, string) error {
+	return errors.New("conn closed")
+}
+
+func TestLogoutRevokeDatabaseFailureIs503(t *testing.T) {
+	t.Setenv("GEO_ENV", "development")
+	t.Setenv("GEO_COOKIE_SECURE", "false")
+	svc := &auth.Service{
+		Store:      revokeDownStore{MemoryStore: auth.NewMemoryStore()},
+		CookieName: "geo_session",
+	}
+	api := &handlers.API{Auth: svc, Store: svc.Store}
+	h := middleware.Session(svc)(http.HandlerFunc(api.Logout))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "geo_session", Value: "live-token"})
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "database_unavailable")
+	for _, c := range rr.Result().Cookies() {
+		require.NotContains(t, c.Name, "geo_session")
+	}
 }

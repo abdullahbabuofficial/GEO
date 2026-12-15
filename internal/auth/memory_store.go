@@ -13,34 +13,37 @@ import (
 
 // MemoryStore is a concurrency-safe in-memory Store for unit tests and local memory mode.
 type MemoryStore struct {
-	mu           sync.RWMutex
-	setup        SetupState
-	owner        *Owner
-	credentials  map[string]Credential // by credential uuid
-	credByBytes  map[string]string     // raw credentialID bytes -> uuid
-	recovery     []RecoveryCode
-	sessions     map[string]Session // by session id
-	sessByHash   map[string]string  // raw tokenHash bytes -> session id
-	ceremonies   map[string]Ceremony
-	devices      map[string]Device
-	enrollByHash map[string]string // raw enrollment hash -> device id
-	consents     map[string]map[string]Consent
-	auditEvents  map[string][]AuditEvent
-	nextAuditID  int64
+	mu          sync.RWMutex
+	setup       SetupState
+	owner       *Owner
+	credentials map[string]Credential // by credential uuid
+	credByBytes map[string]string     // raw credentialID bytes -> uuid
+	recovery    []RecoveryCode
+	sessions    map[string]Session // by session id
+	sessByHash  map[string]string  // raw tokenHash bytes -> session id
+	ceremonies  map[string]Ceremony
+	// ceremonyRates is the per-IP admission window. Rejected addresses are not inserted.
+	ceremonyRates map[string]*ceremonyRate
+	devices       map[string]Device
+	enrollByHash  map[string]string // raw enrollment hash -> device id
+	consents      map[string]map[string]Consent
+	auditEvents   map[string][]AuditEvent
+	nextAuditID   int64
 }
 
 // NewMemoryStore constructs an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		credentials:  make(map[string]Credential),
-		credByBytes:  make(map[string]string),
-		sessions:     make(map[string]Session),
-		sessByHash:   make(map[string]string),
-		ceremonies:   make(map[string]Ceremony),
-		devices:      make(map[string]Device),
-		enrollByHash: make(map[string]string),
-		consents:     make(map[string]map[string]Consent),
-		auditEvents:  make(map[string][]AuditEvent),
+		credentials:   make(map[string]Credential),
+		credByBytes:   make(map[string]string),
+		sessions:      make(map[string]Session),
+		sessByHash:    make(map[string]string),
+		ceremonies:    make(map[string]Ceremony),
+		ceremonyRates: make(map[string]*ceremonyRate),
+		devices:       make(map[string]Device),
+		enrollByHash:  make(map[string]string),
+		consents:      make(map[string]map[string]Consent),
+		auditEvents:   make(map[string][]AuditEvent),
 	}
 }
 
@@ -205,6 +208,9 @@ func (m *MemoryStore) SaveCredential(ctx context.Context, cred Credential) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := cloneCredential(cred)
+	if prev, ok := m.credByBytes[keyBytes(cp.CredentialID)]; ok && prev != cp.ID {
+		return ErrConflict
+	}
 	m.credentials[cp.ID] = cp
 	m.credByBytes[keyBytes(cp.CredentialID)] = cp.ID
 	return nil
@@ -243,6 +249,11 @@ func (m *MemoryStore) UpdateCredentialSignCount(ctx context.Context, ownerID str
 	c, ok := m.credentials[id]
 	if !ok || c.OwnerID != ownerID || c.RevokedAt != nil {
 		return ErrNotFound
+	}
+	// Compare-and-set under the store lock. A non-zero counter must increase.
+	// A counter that stays zero is a real authenticator value, not a regression.
+	if !(c.SignCount < signCount || (c.SignCount == 0 && signCount == 0)) {
+		return ErrUnauthorized
 	}
 	t := usedAt.UTC()
 	c.SignCount = signCount
@@ -380,8 +391,10 @@ func (m *MemoryStore) ClearStepUp(ctx context.Context, sessionID string) error {
 func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.ceremonies[c.ID] = cloneCeremony(c)
-	return nil
+	if m.ceremonyRates == nil {
+		m.ceremonyRates = make(map[string]*ceremonyRate)
+	}
+	return gateCeremony(m.ceremonyRates, m.ceremonies, cloneCeremony(c), time.Now().UTC())
 }
 
 func (m *MemoryStore) TakeCeremony(ctx context.Context, id string) (*Ceremony, error) {

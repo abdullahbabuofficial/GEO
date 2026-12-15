@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -45,12 +46,16 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-// TrustedRealIP honors X-Forwarded-For / X-Real-IP only when r.RemoteAddr is inside
-// CIDRs configured via GEO_TRUSTED_PROXIES (defaults to loopback 127.0.0.1/32,::1/128).
+// TrustedRealIP honors X-Forwarded-For / X-Real-IP only when r.RemoteAddr is a
+// configured proxy: an address in GEO_TRUSTED_PROXIES, or the current address
+// of a name in GEO_TRUSTED_PROXY_HOSTS (and of any non-CIDR name in
+// GEO_TRUSTED_PROXIES). Defaults to loopback when both are unset. An
+// unresolvable proxy name adds no addresses. Each resolved address is a host
+// route, never a range. A spoofed leftmost XFF hop is ignored.
 func TrustedRealIP(next http.Handler) http.Handler {
+	set := newTrustedProxySet(os.Getenv("GEO_TRUSTED_PROXIES"), os.Getenv("GEO_TRUSTED_PROXY_HOSTS"))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		nets := parseTrustedProxyEnv(os.Getenv("GEO_TRUSTED_PROXIES"))
-		applyTrustedRealIP(r, nets)
+		applyTrustedRealIP(r, set.current())
 		next.ServeHTTP(w, r)
 	})
 }
@@ -320,9 +325,13 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 			}
 			base = baseCookieName(base, "geo_session")
 			if c, ok := readCookieWithHostFallback(r, base); ok && c.Value != "" {
-				if sess, err := svc.ResolveSession(r.Context(), c.Value); err == nil {
-					ctx := context.WithValue(r.Context(), SessionKey, sess)
-					r = r.WithContext(ctx)
+				sess, err := svc.ResolveSession(r.Context(), c.Value)
+				if errors.Is(err, auth.ErrDBUnavailable) {
+					// Remember the outage for routes that require a session.
+					// Public routes still run; a cookie must not turn /healthz into 503.
+					r = r.WithContext(context.WithValue(r.Context(), sessionUnavailableKey, err))
+				} else if err == nil {
+					r = r.WithContext(context.WithValue(r.Context(), SessionKey, sess))
 				}
 			}
 			next.ServeHTTP(w, r)
@@ -330,9 +339,25 @@ func Session(svc *auth.Service) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireAuth rejects unauthenticated requests.
+const sessionUnavailableKey ctxKey = "session_unavailable"
+
+// SessionUnavailable reports that a presented session cookie could not be
+// resolved because the database is down.
+func SessionUnavailable(ctx context.Context) bool {
+	_, ok := ctx.Value(sessionUnavailableKey).(error)
+	return ok
+}
+
+// RequireAuth rejects unauthenticated requests. A database outage during
+// session lookup is 503, not 401.
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if SessionUnavailable(r.Context()) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
+			return
+		}
 		if SessionFrom(r.Context()) == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -346,6 +371,12 @@ func RequireAuth(next http.Handler) http.Handler {
 // RequireStepUp rejects when admin step-up is missing.
 func RequireStepUp(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if SessionUnavailable(r.Context()) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"service_unavailable","message":"database_unavailable"}}`))
+			return
+		}
 		sess := SessionFrom(r.Context())
 		if sess == nil {
 			w.Header().Set("Content-Type", "application/json")

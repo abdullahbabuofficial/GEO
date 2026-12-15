@@ -1,4 +1,4 @@
-# Multi-stage Go 1.23 build for GEO Sentinel services.
+# Multi-stage Go 1.26.12 build for GEO Sentinel services.
 # Usage:
 #   docker build -f infrastructure/docker/Dockerfile.golang \
 #     --build-arg SERVICE=core-api -t geo-sentinel/core-api .
@@ -12,7 +12,7 @@
 #     --build-arg SERVICE=retention --build-arg PACKAGE=./scripts/retention.go \
 #     -t geo-sentinel/retention .
 
-ARG GO_VERSION=1.23.4
+ARG GO_VERSION=1.26.12
 
 FROM golang:${GO_VERSION}-bookworm AS builder
 

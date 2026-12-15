@@ -164,7 +164,7 @@ func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
 	if displayName == "" {
 		displayName = body.DisplayNameAlt
 	}
-	opts, err := a.Auth.BeginBootstrap(r.Context(), token, displayName)
+	opts, err := a.Auth.BeginBootstrap(auth.WithClientIP(r.Context(), middleware.ClientIP(r)), token, displayName)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -222,7 +222,9 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	opts, err := a.Auth.BeginRegistration(r.Context(), sess.OwnerID)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	ctx = auth.WithSessionBound(ctx)
+	opts, err := a.Auth.BeginRegistration(ctx, sess.OwnerID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -282,7 +284,11 @@ func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stepUp := req.StepUp || req.StepUpAlt
-	opts, err := a.Auth.BeginLogin(r.Context(), stepUp)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	if stepUp && middleware.SessionFrom(r.Context()) != nil {
+		ctx = auth.WithSessionBound(ctx)
+	}
+	opts, err := a.Auth.BeginLogin(ctx, stepUp)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -460,9 +466,19 @@ func (a *API) Recovery(w http.ResponseWriter, r *http.Request) {
 }
 
 // Logout revokes the current session and clears the cookie.
+// A database outage leaves the cookie in place and returns 503 so the
+// client can retry. Clearing it first would drop the only copy of the token
+// while the server session stayed valid.
 func (a *API) Logout(w http.ResponseWriter, r *http.Request) {
+	if middleware.SessionUnavailable(r.Context()) {
+		writeError(w, auth.ErrDBUnavailable)
+		return
+	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
-		_ = a.Store.RevokeSession(r.Context(), sess.ID)
+		if err := a.Store.RevokeSession(r.Context(), sess.ID); err != nil {
+			writeError(w, auth.AsUnavailable(err))
+			return
+		}
 		a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.logout", "session", sess.ID, nil)
 	}
 	middleware.ClearSessionCookie(w, a.Auth.CookieName)

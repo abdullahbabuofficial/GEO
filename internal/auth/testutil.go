@@ -28,6 +28,8 @@ type SoftwareAuthenticator struct {
 	UserVerified   bool
 	BackupEligible bool
 	BackupState    bool
+	// CrossOrigin is written into clientDataJSON. Browsers set it for iframe ceremonies.
+	CrossOrigin bool
 }
 
 // NewSoftwareAuthenticator generates a fresh ECDSA P-256 software authenticator.
@@ -86,24 +88,19 @@ func (a *SoftwareAuthenticator) authFlags(includeAttestedData bool) byte {
 	return flags
 }
 
+// CreateAttestationWithCOSE builds a fmt="none" attestation using coseKey as the
+// credential public key. Callers use it to prove weak keys are rejected.
+func (a *SoftwareAuthenticator) CreateAttestationWithCOSE(challenge string, coseKey []byte) (json.RawMessage, error) {
+	return a.createAttestation(challenge, coseKey)
+}
+
 // CreateAttestation builds a genuine WebAuthn CredentialCreationResponse JSON payload
 // with fmt="none" and a COSE ES256 (P-256) public key for the given base64url challenge.
 func (a *SoftwareAuthenticator) CreateAttestation(challenge string) (json.RawMessage, error) {
-	clientData, err := json.Marshal(map[string]any{
-		"type":        "webauthn.create",
-		"challenge":   challenge,
-		"origin":      a.Origin,
-		"crossOrigin": false,
-	})
-	if err != nil {
-		return nil, err
-	}
-
 	xBytes := make([]byte, 32)
 	yBytes := make([]byte, 32)
 	a.PrivateKey.PublicKey.X.FillBytes(xBytes)
 	a.PrivateKey.PublicKey.Y.FillBytes(yBytes)
-
 	coseKey := webauthncose.EC2PublicKeyData{
 		PublicKeyData: webauthncose.PublicKeyData{
 			KeyType:   int64(webauthncose.EllipticKey),
@@ -116,6 +113,19 @@ func (a *SoftwareAuthenticator) CreateAttestation(challenge string) (json.RawMes
 	coseBytes, err := webauthncbor.Marshal(coseKey)
 	if err != nil {
 		return nil, fmt.Errorf("marshal cose key: %w", err)
+	}
+	return a.createAttestation(challenge, coseBytes)
+}
+
+func (a *SoftwareAuthenticator) createAttestation(challenge string, coseBytes []byte) (json.RawMessage, error) {
+	clientData, err := json.Marshal(map[string]any{
+		"type":        "webauthn.create",
+		"challenge":   challenge,
+		"origin":      a.Origin,
+		"crossOrigin": a.CrossOrigin,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	rpHash := sha256.Sum256([]byte(a.RPID))
@@ -175,7 +185,7 @@ func (a *SoftwareAuthenticator) CreateAssertionWithSignCount(challenge string, u
 		"type":        "webauthn.get",
 		"challenge":   challenge,
 		"origin":      a.Origin,
-		"crossOrigin": false,
+		"crossOrigin": a.CrossOrigin,
 	})
 	if err != nil {
 		return nil, err

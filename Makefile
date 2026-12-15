@@ -1,10 +1,11 @@
 .PHONY: bootstrap bootstrap-owner dev migrate retention-purge simulate soak test e2e security verify fmt lint tidy versions help
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-# Prefer pinned Go 1.23; allow toolchain download when host go is older
+# Prefer pinned Go 1.26.12; allow toolchain download when host go is older.
+# 1.23.12 and 1.24.13 still have reachable stdlib findings fixed only in 1.26.
 export GOTOOLCHAIN ?= auto
-ifneq ($(wildcard /usr/local/go1.23.4/bin/go),)
-  GO ?= /usr/local/go1.23.4/bin/go
+ifneq ($(wildcard /usr/local/go1.26.12/bin/go),)
+  GO ?= /usr/local/go1.26.12/bin/go
 else ifneq ($(wildcard $(HOME)/.local/go/bin/go),)
   GO ?= $(HOME)/.local/go/bin/go
 else

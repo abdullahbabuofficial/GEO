@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,18 +25,18 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 	if dsn == "" {
 		return NewMemoryStore(), nil, nil
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := newAppPool(ctx, dsn)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", ErrDBUnavailable, err)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
+	if err := pingWithBackoff(ctx, pool); err != nil {
 		pool.Close()
 		return nil, nil, fmt.Errorf("%w: %v", ErrDBUnavailable, err)
 	}
+	probeCtx, probeCancel := startupProbeContext(ctx)
+	defer probeCancel()
 	var ok bool
-	err = pool.QueryRow(pingCtx, `SELECT EXISTS (
+	err = pool.QueryRow(probeCtx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_name = 'owners'
 	)`).Scan(&ok)
@@ -46,18 +47,88 @@ func OpenStore(ctx context.Context) (Store, *pgxpool.Pool, error) {
 		}
 		return nil, nil, fmt.Errorf("%w: %v", ErrDBUnavailable, err)
 	}
+	var super, bypass bool
+	err = pool.QueryRow(probeCtx, `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&super, &bypass)
+	if err != nil {
+		pool.Close()
+		return nil, nil, fmt.Errorf("%w: role lookup failed: %v", ErrDBUnavailable, err)
+	}
+	if super || bypass {
+		pool.Close()
+		return nil, nil, fmt.Errorf("%w: %w", ErrDBUnavailable, ErrRoleBypassesRLS)
+	}
 	return NewPostgresStore(pool), pool, nil
 }
 
 // PostgresStore is a pgxpool-backed Store enforcing RLS via app.current_owner_id
 // and using narrow SECURITY DEFINER helpers for pre-authentication lookups.
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool          *pgxpool.Pool
+	admitMu       sync.Mutex
+	ceremonyRates map[string]*ceremonyRate
+	ceremonyLive  map[string]Ceremony
 }
 
 // NewPostgresStore constructs a PostgresStore backed by pool.
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
+}
+
+// newAppPool builds a pool that clears app.current_owner_id before a connection
+// returns to the pool. SET LOCAL dies with the transaction; a session-level
+// set_config would otherwise leak to the next request on the same connection.
+func newAppPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.MaxConns < 4 {
+		cfg.MaxConns = 4
+	}
+	cfg.AfterRelease = func(conn *pgx.Conn) bool {
+		resetCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, err := conn.Exec(resetCtx, `SELECT set_config('app.current_owner_id', '', false)`)
+		return err == nil
+	}
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
+const startupProbeTimeout = 5 * time.Second
+
+// startupProbeContext bounds the schema and role checks. core-api calls
+// OpenStore with context.Background(), so those queries need their own deadline.
+func startupProbeContext(parent context.Context) (context.Context, context.CancelFunc) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	return context.WithTimeout(parent, startupProbeTimeout)
+}
+
+// pingWithBackoff retries the first connection so a slow Postgres start does
+// not fail the process closed on the first attempt. Every attempt failing
+// still returns an error.
+func pingWithBackoff(ctx context.Context, pool *pgxpool.Pool) error {
+	delays := []time.Duration{0, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, time.Second, 2 * time.Second, 2 * time.Second}
+	var last error
+	for _, delay := range delays {
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		last = pool.Ping(pingCtx)
+		cancel()
+		if last == nil {
+			return nil
+		}
+	}
+	return last
 }
 
 func (p *PostgresStore) withOwnerTx(ctx context.Context, ownerID string, fn func(pgx.Tx) error) error {
@@ -273,22 +344,24 @@ func (p *PostgresStore) SaveCredential(ctx context.Context, cred Credential) err
 				sign_count, backup_eligible, backup_state, nickname,
 				created_at, last_used_at, revoked_at
 			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-			ON CONFLICT (credential_id) DO UPDATE SET
-				public_key = EXCLUDED.public_key,
-				attestation_type = EXCLUDED.attestation_type,
-				aaguid = EXCLUDED.aaguid,
-				sign_count = EXCLUDED.sign_count,
-				backup_eligible = EXCLUDED.backup_eligible,
-				backup_state = EXCLUDED.backup_state,
-				nickname = EXCLUDED.nickname,
-				last_used_at = EXCLUDED.last_used_at,
-				revoked_at = EXCLUDED.revoked_at
 		`,
 			cred.ID, cred.OwnerID, cred.CredentialID, cred.PublicKey, cred.AttestationType, cred.AAGUID,
 			int64(cred.SignCount), cred.BackupEligible, cred.BackupState, cred.FriendlyName,
 			createdAt.UTC(), cred.LastUsedAt, cred.RevokedAt,
 		)
-		return err
+		if err == nil {
+			return nil
+		}
+		if !isUniqueViolation(err) {
+			return err
+		}
+		// COMMIT of the aborted transaction is ErrTxCommitRollback, not 23505.
+		// Keep the conflict so callers return 409 instead of 503.
+		commitErr := tx.Commit(ctx)
+		if commitErr != nil {
+			return fmt.Errorf("%w: %w", ErrConflict, commitErr)
+		}
+		return fmt.Errorf("%w: %w", ErrConflict, err)
 	})
 }
 
@@ -365,12 +438,13 @@ func (p *PostgresStore) UpdateCredentialSignCount(ctx context.Context, ownerID s
 			UPDATE webauthn_credentials
 			SET sign_count = $1, last_used_at = $2
 			WHERE owner_id = $3 AND credential_id = $4 AND revoked_at IS NULL
+			  AND (sign_count < $1 OR (sign_count = 0 AND $1 = 0))
 		`, int64(signCount), usedAt.UTC(), ownerID, credentialID)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+			return ErrUnauthorized
 		}
 		return nil
 	})
@@ -618,6 +692,16 @@ func (p *PostgresStore) ClearStepUp(ctx context.Context, sessionID string) error
 }
 
 func (p *PostgresStore) SaveCeremony(ctx context.Context, c Ceremony) error {
+	p.admitMu.Lock()
+	defer p.admitMu.Unlock()
+	if p.ceremonyRates == nil {
+		p.ceremonyRates = make(map[string]*ceremonyRate)
+		p.ceremonyLive = make(map[string]Ceremony)
+	}
+	prev, had := p.ceremonyLive[c.ID]
+	if err := gateCeremony(p.ceremonyRates, p.ceremonyLive, c, time.Now().UTC()); err != nil {
+		return err
+	}
 	var ownerIDPtr *string
 	if c.OwnerID != "" {
 		oid := c.OwnerID
@@ -631,7 +715,15 @@ func (p *PostgresStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 		`SELECT auth_save_ceremony($1, $2, $3, $4, $5, $6, $7)`,
 		c.ID, string(c.Kind), ownerIDPtr, c.Challenge, c.StepUp, sessionData, c.ExpiresAt.UTC(),
 	)
-	return err
+	if err != nil {
+		if had {
+			p.ceremonyLive[c.ID] = prev
+		} else {
+			delete(p.ceremonyLive, c.ID)
+		}
+		return err
+	}
+	return nil
 }
 
 func (p *PostgresStore) TakeCeremony(ctx context.Context, id string) (*Ceremony, error) {
@@ -655,6 +747,9 @@ func (p *PostgresStore) TakeCeremony(ctx context.Context, id string) (*Ceremony,
 	if time.Now().UTC().After(c.ExpiresAt) {
 		return nil, ErrCeremonyExpired
 	}
+	p.admitMu.Lock()
+	delete(p.ceremonyLive, c.ID)
+	p.admitMu.Unlock()
 	return &c, nil
 }
 

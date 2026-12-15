@@ -188,12 +188,14 @@ func (s *Service) beginCreationCeremony(
 	id := uuid.NewString()
 	expiresAt := time.Now().UTC().Add(s.ceremonyTTL())
 	c := Ceremony{
-		ID:          id,
-		Kind:        kind,
-		OwnerID:     ceremonyOwnerID,
-		Challenge:   rawChallenge,
-		SessionData: sessionJSON,
-		ExpiresAt:   expiresAt,
+		ID:            id,
+		Kind:          kind,
+		OwnerID:       ceremonyOwnerID,
+		Challenge:     rawChallenge,
+		SessionData:   sessionJSON,
+		ExpiresAt:     expiresAt,
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: kind == CeremonyRegister,
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
@@ -257,12 +259,18 @@ func (s *Service) verifyCreationAttestation(user *webauthnUser, sessionJSON []by
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
 	w, err := s.newWebAuthn()
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
 	waCred, err := w.CreateCredential(user, sessionData, parsed)
 	if err != nil {
+		return nil, ErrUnauthorized
+	}
+	if err := validateCredentialPublicKey(waCred.PublicKey); err != nil {
 		return nil, ErrUnauthorized
 	}
 	if !parsed.Response.AttestationObject.AuthData.Flags.HasUserPresent() {
@@ -402,13 +410,15 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 	}
 	id := uuid.NewString()
 	c := Ceremony{
-		ID:          id,
-		Kind:        kind,
-		OwnerID:     owner.ID,
-		Challenge:   []byte(assertion.Response.Challenge),
-		SessionData: sessionJSON,
-		ExpiresAt:   time.Now().UTC().Add(s.ceremonyTTL()),
-		StepUp:      stepUp,
+		ID:            id,
+		Kind:          kind,
+		OwnerID:       owner.ID,
+		Challenge:     []byte(assertion.Response.Challenge),
+		SessionData:   sessionJSON,
+		ExpiresAt:     time.Now().UTC().Add(s.ceremonyTTL()),
+		StepUp:        stepUp,
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: stepUp && SessionBound(ctx),
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
@@ -496,10 +506,13 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
 
 	owner, err := s.Store.GetOwnerByID(ctx, c.OwnerID)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, lookupAuthErr(err)
 	}
 	creds, err := s.Store.ListCredentials(ctx, c.OwnerID)
 	if err != nil {

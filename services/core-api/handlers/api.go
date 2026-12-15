@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
@@ -41,6 +42,10 @@ type API struct {
 	HealthProbeTimeout time.Duration
 
 	initMu sync.Mutex
+
+	fenceMu       sync.Mutex
+	fenceSeq      atomic.Int64
+	fenceVersions map[string]geofenceCacheMark
 }
 
 func (a *API) healthProber() *HealthProber {
@@ -138,6 +143,15 @@ func writeError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 			"error": map[string]any{"code": "payload_too_large", "message": "request body exceeds 1 MiB limit"},
 		})
+	case errors.Is(err, auth.ErrConflict):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": map[string]any{"code": "conflict", "message": "duplicate_credential"},
+		})
+	case errors.Is(err, auth.ErrTooManyCeremonies):
+		w.Header().Set("Retry-After", "60")
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": map[string]any{"code": "rate_limited", "message": "too_many_ceremonies"},
+		})
 	case errors.Is(err, auth.ErrDBUnavailable):
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"error": map[string]any{"code": "service_unavailable", "message": "database_unavailable"},
@@ -203,6 +217,9 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func requireSession(r *http.Request) (*auth.Session, error) {
+	if middleware.SessionUnavailable(r.Context()) {
+		return nil, auth.ErrDBUnavailable
+	}
 	sess := middleware.SessionFrom(r.Context())
 	if sess == nil {
 		return nil, auth.ErrUnauthorized

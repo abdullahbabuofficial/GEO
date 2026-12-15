@@ -91,7 +91,7 @@ func (a *API) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		a.resources().PutGeofence(g)
+		a.rememberGeofence(g)
 	}
 	writeJSON(w, http.StatusCreated, g)
 }
@@ -197,7 +197,7 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		a.resources().PutGeofence(g)
+		a.rememberGeofence(g)
 	}
 	writeJSON(w, http.StatusOK, g)
 }
@@ -225,12 +225,13 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if !a.resources().DeleteGeofence(sess.OwnerID, id) {
+	if _, ok := a.resources().GetGeofence(sess.OwnerID, id); !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error": map[string]any{"code": "not_found", "message": "geofence not found"},
 		})
 		return
 	}
+	a.forgetGeofence(sess.OwnerID, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
