@@ -1,0 +1,677 @@
+[
+  {
+    "kind": "live-setup",
+    "url": "http://localhost:5174/app",
+    "title": "GEO Sentinel — user",
+    "showsRecovery": false,
+    "text": "GEO\n\nSentinel\n\nCommand center\n\n⌂\nHome\n◎\nMap\n▣\nDevices\n◇\nPlaces\n⋯\nMore\nTheme: dark\n\nGEO SENTINEL\n\nHome\n\nLive posture for enrolled devices. Coordinates remain volatile unless you start a trip.\n\nNo devices enrolled\n\nConfirm enrollment on a tracking device to begin monitoring."
+  },
+  {
+    "kind": "live-admin-unlock",
+    "width": 360,
+    "ok": true,
+    "url": "http://localhost:5175/admin/health",
+    "h1": [
+      "Control plane",
+      "Health"
+    ],
+    "text": ""
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-devices",
+    "width": 360,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-sessions",
+    "width": 360,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-system",
+    "width": 360,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "live-admin-unlock",
+    "width": 768,
+    "ok": true,
+    "url": "http://localhost:5175/admin/health",
+    "h1": [
+      "Control plane",
+      "Health"
+    ],
+    "text": ""
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-devices",
+    "width": 768,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-sessions",
+    "width": 768,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-system",
+    "width": 768,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "live-admin-unlock",
+    "width": 1280,
+    "ok": true,
+    "url": "http://localhost:5175/admin/health",
+    "h1": [
+      "Control plane",
+      "Health"
+    ],
+    "text": ""
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-devices",
+    "width": 1280,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-sessions",
+    "width": 1280,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-system",
+    "width": 1280,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-reload",
+    "mode": "live",
+    "width": 1280,
+    "url": "http://localhost:5175/admin/step-up",
+    "h1": [
+      "Fresh hardware assertion"
+    ]
+  },
+  {
+    "kind": "live-admin-unlock",
+    "width": 1920,
+    "ok": true,
+    "url": "http://localhost:5175/admin/health",
+    "h1": [
+      "Control plane",
+      "Health"
+    ],
+    "text": ""
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-devices",
+    "width": 1920,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-sessions",
+    "width": 1920,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "admin-no-nav-link",
+    "id": "unknown-system",
+    "width": 1920,
+    "url": "http://localhost:5175/admin/config"
+  },
+  {
+    "kind": "live-login-focus",
+    "walk": [
+      {
+        "tag": "BUTTON",
+        "name": "Continue with passkey",
+        "outline": "solid 2px rgba(0, 0, 0, 0)",
+        "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.45) 0px 4px 24px 0px",
+        "w": 528,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "Account recovery",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 117,
+        "h": 17
+      },
+      {
+        "tag": "BODY"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Continue with passkey",
+        "outline": "solid 2px rgba(0, 0, 0, 0)",
+        "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.45) 0px 4px 24px 0px",
+        "w": 528,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "Account recovery",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 117,
+        "h": 17
+      },
+      {
+        "tag": "BODY"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Continue with passkey",
+        "outline": "solid 2px rgba(0, 0, 0, 0)",
+        "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.45) 0px 4px 24px 0px",
+        "w": 528,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "Account recovery",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 117,
+        "h": 17
+      }
+    ]
+  },
+  {
+    "kind": "live-login",
+    "url": "http://localhost:5174/app",
+    "title": "GEO Sentinel — user",
+    "text": "GEO\n\nSentinel\n\nCommand center\n\n⌂\nHome\n◎\nMap\n▣\nDevices\n◇\nPlaces\n⋯\nMore\nTheme: dark\n\nGEO SENTINEL\n\nHome\n\nLive posture for enrolled devices. Coordinates remain volatile unless you start a trip.\n\nNo devices enrolled\n\nConfirm enrollment on a tracking device to begin monitoring."
+  },
+  {
+    "kind": "live-map",
+    "switcher": true,
+    "canvasTab": null,
+    "mapControls": 0,
+    "tiles": [
+      "http://localhost:5174/@fs/agent/repos/GEO/packages/maps/src/pmtiles.ts"
+    ],
+    "tileCount": 1,
+    "text": "GEO Sentinel Command center ⌂ Home ◎ Map ▣ Devices ◇ Places ⋯ More Theme: dark No live positions Start tracking on an enrolled device to populate the map. STATE Loading Empty Error Active Partial",
+    "url": "http://localhost:5174/app/map",
+    "title": "GEO Sentinel — user"
+  },
+  {
+    "kind": "live-map-focus",
+    "walk": [
+      {
+        "tag": "A",
+        "name": "⌂Home",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 207,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "◎Map",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 207,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "▣Devices",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 207,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "◇Places",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 207,
+        "h": 40
+      },
+      {
+        "tag": "A",
+        "name": "⋯More",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 207,
+        "h": 40
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Theme: dark",
+        "outline": "solid 2px rgba(0, 0, 0, 0)",
+        "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+        "w": 207,
+        "h": 32
+      },
+      {
+        "tag": "BUTTON",
+        "name": "loading",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 61,
+        "h": 24
+      },
+      {
+        "tag": "BUTTON",
+        "name": "empty",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 61,
+        "h": 24
+      },
+      {
+        "tag": "BUTTON",
+        "name": "error",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 61,
+        "h": 24
+      },
+      {
+        "tag": "BUTTON",
+        "name": "active",
+        "outline": "solid 2px rgb(56, 189, 248)",
+        "shadow": "none",
+        "w": 61,
+        "h": 24
+      }
+    ]
+  },
+  {
+    "kind": "live-place-editor",
+    "url": "http://localhost:5174/app/places/new",
+    "title": "GEO Sentinel — user",
+    "text": "GEO\n\nSentinel\n\nCommand center\n\n⌂\nHome\n◎\nMap\n▣\nDevices\n◇\nPlaces\n⋯\nMore\nTheme: dark\n\nGEO SENTINEL\n\nNew place\n\nDraw a circle on the map or enter center + radius. Geometry POSTs to /api/v1/geofences.\n\n© OpenStreetMap contributors\n\nClick map to draw a circle · values sync into the form below\n\nName\nRadius (m) for circle\nCenter lat, lng\nSave place\nCancel",
+    "tiles": [
+      "http://localhost:5174/@fs/agent/repos/GEO/packages/maps/src/pmtiles.ts",
+      "http://localhost:5174/@fs/agent/repos/GEO/packages/maps/src/pmtiles.ts",
+      "https://tile.openstreetmap.org/13/1310/3166.png",
+      "https://tile.openstreetmap.org/13/1309/3166.png",
+      "https://tile.openstreetmap.org/13/1310/3165.png"
+    ]
+  },
+  {
+    "kind": "live-place-keyboard",
+    "center": "51.50000, -0.12000",
+    "radius": "180"
+  },
+  {
+    "kind": "live-place-save",
+    "url": "http://localhost:5174/app/places/e496fb0b-588b-4e08-8d52-32010f1541ed",
+    "text": ""
+  },
+  {
+    "kind": "live-enroll",
+    "url": "http://localhost:5174/app/enroll",
+    "title": "GEO Sentinel — user",
+    "text": "GEO\n\nSentinel\n\nCommand center\n\n⌂\nHome\n◎\nMap\n▣\nDevices\n◇\nPlaces\n⋯\nMore\nTheme: dark\n\nGEO SENTINEL\n\nEnroll device\n\nGenerate an expiring QR enrollment. Confirmation must happen on the device being enrolled.\n\nLabel\nPlatform\nweb (PWA)\nandroid\nios\nsimulator\n\nQR payload (text)\n\n{\"expires_at\":\"2026-12-15T08:01:15.129852197Z\"}\n\nExpires 12/15/2026, 8:01:15 AM\n\nScan with the GEO Sentinel agent on the target phone. Tracking never starts silently.\n\nRefresh code\nCopy token\nConfirm on this PWA"
+  },
+  {
+    "kind": "live-settings-validation",
+    "text": "GEO\n\nSentinel\n\nCommand center\n\n⌂\nHome\n◎\nMap\n▣\nDevices\n◇\nPlaces\n⋯\nMore\nTheme: dark\n\nGEO SENTINEL\n\nSettings\n\nOwner preferences for the command center.\n\nDisplay name\nName required\nAlert email\nTheme\nSystem\nDark\nLight\nQuiet hours\nSave"
+  },
+  {
+    "kind": "live-user-home-vitals",
+    "vitals": {
+      "lcp": 124,
+      "cls": 0,
+      "tbt": 0,
+      "longTasks": 0,
+      "href": "http://localhost:5174/app",
+      "title": "GEO Sentinel — user"
+    }
+  },
+  {
+    "kind": "live-public-home-vitals",
+    "vitals": {
+      "lcp": 184,
+      "cls": 0,
+      "tbt": 0,
+      "longTasks": 0,
+      "href": "http://localhost:5173/",
+      "title": "GEO Sentinel — public"
+    }
+  },
+  {
+    "kind": "live-map-360",
+    "overflow": 0,
+    "smallTargets": [],
+    "switcher": true,
+    "h1": [
+      "Sentinel"
+    ]
+  },
+  {
+    "kind": "user-light-theme",
+    "theme": "light"
+  },
+  {
+    "kind": "reduced-motion-public-home",
+    "motion": {
+      "reduced": true,
+      "animation": "1e-05s",
+      "transition": "1e-05s",
+      "transform": "none"
+    }
+  },
+  {
+    "kind": "pwa-dev",
+    "pwa": {
+      "title": "GEO Sentinel — user",
+      "manifestHref": "http://localhost:5174/manifest.webmanifest",
+      "manifestStatus": 200,
+      "manifest": {
+        "name": "GEO Sentinel",
+        "short_name": "GEO",
+        "description": "Private enterprise location intelligence",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#080D18",
+        "theme_color": "#080D18",
+        "lang": "en",
+        "scope": "/",
+        "orientation": "portrait-primary",
+        "icons": [
+          {
+            "src": "pwa-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+          },
+          {
+            "src": "pwa-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+          },
+          {
+            "src": "pwa-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+          }
+        ]
+      },
+      "swCount": 1,
+      "swScopes": [
+        "http://localhost:5174/"
+      ],
+      "swScript": [
+        "http://localhost:5174/dev-sw.js?dev-sw"
+      ],
+      "controller": "http://localhost:5174/dev-sw.js?dev-sw",
+      "iconChecks": [
+        {
+          "src": "pwa-192.png",
+          "sizes": "192x192",
+          "purpose": null,
+          "status": 200,
+          "type": "image/png"
+        },
+        {
+          "src": "pwa-512.png",
+          "sizes": "512x512",
+          "purpose": null,
+          "status": 200,
+          "type": "image/png"
+        },
+        {
+          "src": "pwa-512.png",
+          "sizes": "512x512",
+          "purpose": "maskable",
+          "status": 200,
+          "type": "image/png"
+        }
+      ],
+      "displayMode": false
+    },
+    "swEvents": [
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No cached response found in 'workbox-precache-v2-http://localhost:5174/'.",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Network request for '/index.html' returned a response with status '200'.",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em The response for /index.html?__WB_REVISION__=0.2lgp4ioi38o has a 'Vary: Origin' header. Consider se",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Updating the 'workbox-precache-v2-http://localhost:5174/' cache with a new Response for /index.html",
+      "%cworkbox background: #3498db;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching 1 file.",
+      "%cworkbox background: null;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /manifest.webmanifest",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /manifest.webmanifest",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /pwa-192.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /pwa-192.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /pwa-512.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /pwa-512.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /pwa-512.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /pwa-512.png",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /app",
+      "%cworkbox background: #2ecc71;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em The navigation route /app is not being used, since the URL being navigated to doesn't match the all",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /app",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@vite/client",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@vite/client",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/main.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/main.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@react-refresh",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@react-refresh",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@vite-plugin-pwa/pwa-entry-point-loaded",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@vite-plugin-pwa/pwa-entry-point-loaded",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/node_modules/.pnpm/vite@6.4.6_jiti@1.21.7_",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/node_modules/.pnpm/vite@6.4.6_jiti@1.21.7_terser@5.51.4/no",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/react_jsx-dev-runtime.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/react_jsx-dev-runtime.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/react.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/react.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/react-dom_client.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/react-dom_client.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/react-router-dom.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/react-router-dom.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@tanstack_react-query.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@tanstack_react-query.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@vite-plugin-pwa/virtual:pwa-register",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@vite-plugin-pwa/virtual:pwa-register",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/App.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/App.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/index.css",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/index.css",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-Y5NDP5OQ.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-Y5NDP5OQ.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-4MBMRILA.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-4MBMRILA.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-I43GUMOY.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-I43GUMOY.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/config/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/config/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/layouts/AppShell.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/layouts/AppShell.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/HomePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/HomePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/MapPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/MapPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/DevicesPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/DevicesPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/DeviceDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/DeviceDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/EnrollPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/EnrollPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/PlacesPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/PlacesPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/PlaceEditorPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/PlaceEditorPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/PlaceDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/PlaceDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/AlertsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/AlertsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/TrustPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/TrustPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/TripsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/TripsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/TripDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/TripDetailPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/NotificationsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/NotificationsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/MorePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/MorePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/SettingsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/SettingsPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/PrivacyPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/PrivacyPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/SecurityPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/SecurityPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/pages/OfflinePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/pages/OfflinePage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/lib/cn.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/lib/cn.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/theme/ThemeProvider.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/theme/ThemeProvider.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Button.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Button.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Dialog.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Dialog.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Sheet.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Sheet.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Tabs.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Tabs.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Dropdown.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Dropdown.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Switch.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Switch.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/components/Toast.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/components/Toast.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/LoadingSkeleton.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/LoadingSkeleton.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/EmptyState.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/EmptyState.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/ErrorState.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/ErrorState.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/PartialBanner.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/PartialBanner.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/StateView.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/StateView.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/ui/src/states/StateSwitcher.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/ui/src/states/StateSwitcher.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-HWBOVWCF.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-HWBOVWCF.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/config/src/routes.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/config/src/routes.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/config/src/breakpoints.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/config/src/breakpoints.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/api-client/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/api-client/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/components/DemoPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/components/DemoPage.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/components/SignInRequired.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/components/SignInRequired.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/index.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/hooks/useViewState.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/hooks/useViewState.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/hooks/useBrowserLocation.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/hooks/useBrowserLocation.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /src/store/uiStore.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /src/store/uiStore.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/react-hook-form.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/react-hook-form.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/zod.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/zod.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@hookform_resolvers_zod.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@hookform_resolvers_zod.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/clsx.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/clsx.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/tailwind-merge.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/tailwind-merge.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-tabs.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-tabs.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-dropdown-menu.js?v=737",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-dropdown-menu.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-switch.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-switch.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-toast.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-toast.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-dialog.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-dialog.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/@radix-ui_react-slot.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/@radix-ui_react-slot.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-RVNHPJJA.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-RVNHPJJA.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/framer-motion.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/framer-motion.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/LazyMapView.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/LazyMapView.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/accuracyCircle.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/accuracyCircle.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/darkBasemap.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/darkBasemap.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/markers.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/markers.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/GeofenceDraw.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/GeofenceDraw.tsx",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/packages/maps/src/pmtiles.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/packages/maps/src/pmtiles.ts",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/zustand.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/zustand.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-5CH4SAU2.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-5CH4SAU2.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-ZVHMVMH5.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-ZVHMVMH5.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-44FG23GJ.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-44FG23GJ.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-7QFFXH7Q.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-7QFFXH7Q.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-TWPVICFH.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-TWPVICFH.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-52PNQUJ4.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-52PNQUJ4.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-DVUVXAZ2.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-DVUVXAZ2.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-UQQN42JH.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-UQQN42JH.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-EM2NGEO3.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-EM2NGEO3.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-53RXH3Z7.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-53RXH3Z7.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/terra-draw.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/terra-draw.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/terra-draw-maplibre-gl-adapter.js?v=73",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/terra-draw-maplibre-gl-adapter.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/maplibre-gl.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/maplibre-gl.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/chunk-JODJ7E4W.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/chunk-JODJ7E4W.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /node_modules/.vite/deps/workbox-window.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /node_modules/.vite/deps/workbox-window.js?v=7370aff1",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /api/v1/auth/me",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /api/v1/auth/me",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2/node_modules/@f",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+jetbrains-m",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+jetbrains-mono@5.3.1/node_m",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2/node_modules/@f",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em Precaching did not find a match for /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2",
+      "%cworkbox background: #7f8c8d;border-radius: 0.5em;color: white;font-weight: bold;padding: 2px 0.5em No route found for: /@fs/agent/repos/GEO/node_modules/.pnpm/@fontsource+inter@5.3.2/node_modules/@f"
+    ]
+  },
+  {
+    "kind": "offline-reload",
+    "offlineResult": "Error: page.goto: net::ERR_INTERNET_DISCONNECTED at http://localhost:5174/app\nCall log:\n  - navigating to \"http://localhost:5174/app\", waiting until \"domcontentloaded\"\n",
+    "onlineFlag": false
+  },
+  {
+    "kind": "offline-route-while-online",
+    "url": "http://localhost:5174/app/offline",
+    "text": "GEO SENTINEL\n\nSign in required\n\nOpen the public sign-in page to unlock the command center with your passkey.\n\nPasskey sign-in"
+  }
+]

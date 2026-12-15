@@ -1,0 +1,2369 @@
+{
+  "started": "2026-12-15T07:38:36.259Z",
+  "finished": "2026-12-15T07:46:28.201Z",
+  "environment": {
+    "public": "http://localhost:5173",
+    "user": "http://localhost:5174",
+    "admin": "http://localhost:5175",
+    "widths": [
+      360,
+      768,
+      1280,
+      1920
+    ],
+    "note": "core-api was not running (no Docker). mode=down is the live proxy failure. mode=auth-only mocks only auth/session endpoints and returns 503 for data APIs. mode=fixture mocks contract-shaped sample payloads, including apps/user/src/data/mock.ts coordinates for the live point."
+  },
+  "counts": {
+    "captures": 334,
+    "probes": 35,
+    "screenshots": 334
+  },
+  "axeByRoute": {
+    "public|live|home|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|recovery|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|auth-callback|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|offline|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|unknown|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|recovery|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|auth-callback|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|offline|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|unknown|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|recovery|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|auth-callback|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|offline|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|unknown|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|recovery|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|auth-callback|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|offline|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|unknown|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-loading|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-empty|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-error|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-partial|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-demo|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup-error-state|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login-demo|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-loading|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-empty|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-error|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-partial|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-demo|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup-error-state|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login-demo|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-loading|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-empty|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-error|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-partial|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-demo|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup-error-state|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login-demo|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-loading|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-empty|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-error|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-partial|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|home-demo|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup-error-state|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login-demo|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|home|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|map|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|devices|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|device-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|enroll|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|places|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-new|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|alerts|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trust|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trips|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trip-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|notifications|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|more|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|settings|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|privacy|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|security|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|offline|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|unknown|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|home|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|map|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|devices|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|device-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|enroll|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|places|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-new|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|alerts|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trust|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trips|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trip-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|notifications|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|more|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|settings|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|privacy|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|security|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|offline|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|unknown|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|home|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|map|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|devices|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|device-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|enroll|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|places|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-new|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|alerts|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trust|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trips|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trip-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|notifications|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|more|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|settings|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|privacy|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|security|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|offline|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|unknown|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|home|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|map|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|devices|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|device-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|enroll|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|places|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-new|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|place-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|alerts|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trust|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trips|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|trip-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|notifications|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|more|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|settings|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|privacy|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|security|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|offline|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live-anon|unknown|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|step-up|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|overview|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|health|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|carriers|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|subscriptions|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|events|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|metrics|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|audit|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|backups|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|config|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-devices|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-sessions|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-system|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|step-up|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|overview|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|health|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|carriers|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|subscriptions|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|events|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|metrics|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|audit|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|backups|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|config|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-devices|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-sessions|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-system|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|step-up|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|overview|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|health|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|carriers|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|subscriptions|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|events|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|metrics|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|audit|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|backups|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|config|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-devices|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-sessions|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-system|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|step-up|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|overview|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|health|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|carriers|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|subscriptions|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|events|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|metrics|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|audit|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|backups|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|config|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-devices|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-sessions|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live-anon|unknown-system|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|setup-codes|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|home|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|device-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|enroll|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|places|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-new|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|alerts|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trust|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trips|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trip-detail|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|notifications|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|more|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|settings|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|privacy|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|security|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|offline|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|unknown|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|home|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|device-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|enroll|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|places|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-new|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|alerts|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trust|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trips|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trip-detail|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|notifications|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|more|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|settings|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|privacy|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|security|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|offline|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|unknown|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|home|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|device-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|enroll|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|places|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-new|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|alerts|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trust|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trips|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trip-detail|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|notifications|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|more|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|settings|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|privacy|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|security|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|offline|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|unknown|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|home|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|device-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|enroll|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|places|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-new|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|alerts|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trust|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trips|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|trip-detail|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|notifications|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|more|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|settings|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|privacy|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|security|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|offline|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|unknown|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-loading|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-empty|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-error|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-partial|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-demo|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-empty-forced|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-error-forced|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-loading|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-empty|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-error|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-partial|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-demo|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-empty-forced|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-error-forced|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-loading|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-empty|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-error|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-partial|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-demo|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-empty-forced|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-error-forced|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-loading|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-empty|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-error|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-partial|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|devices-demo|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-empty-forced|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-error-forced|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|overview|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|health|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|carriers|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|subscriptions|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|events|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|metrics|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|audit|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|backups|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|config|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|overview|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|health|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|carriers|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|subscriptions|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|events|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|metrics|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|audit|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|backups|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|config|768": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|overview|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|health|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|carriers|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|subscriptions|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|events|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|metrics|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|audit|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|backups|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|config|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|overview|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|health|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|carriers|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|subscriptions|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|events|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|metrics|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|audit|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|backups|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "admin|live|config|1920": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|live|login-result|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-recording|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|place-editor-observed|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|enroll-code|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "user|live|map-interaction|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 2,
+      "rules": []
+    },
+    "user|live|place-editor-360|360": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    },
+    "public|light|home|1280": {
+      "violations": 1,
+      "nodes": 1,
+      "byImpact": {
+        "serious": 1
+      },
+      "incomplete": 1,
+      "rules": [
+        "color-contrast"
+      ]
+    },
+    "public|light|login|1280": {
+      "violations": 1,
+      "nodes": 1,
+      "byImpact": {
+        "serious": 1
+      },
+      "incomplete": 1,
+      "rules": [
+        "color-contrast"
+      ]
+    },
+    "user|light|home|1280": {
+      "violations": 0,
+      "nodes": 0,
+      "byImpact": {},
+      "incomplete": 1,
+      "rules": []
+    }
+  }
+}
