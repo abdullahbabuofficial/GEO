@@ -480,9 +480,9 @@ func TestOpenStoreRejectsSuperuserAndAcceptsAppRole(t *testing.T) {
 
 func TestZZZMigrationDownThenUp(t *testing.T) {
 	ctx := context.Background()
-	// `down` reverts only the latest migration. 013 drops the geofence version,
-	// 012 resets row_security, and 011 drops geo_app.
-	for range 3 {
+	// `down` reverts only the latest migration. 014 drops the version default,
+	// 013 drops the column, 012 resets row_security, and 011 drops geo_app.
+	for range 4 {
 		if err := runMigrate(ctx, "down"); err != nil {
 			t.Fatal(err)
 		}

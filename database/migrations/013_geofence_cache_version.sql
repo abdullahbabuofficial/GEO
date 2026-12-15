@@ -11,5 +11,7 @@ SET cache_version = nextval('geofence_cache_version_seq')
 WHERE cache_version IS NULL;
 
 ALTER TABLE geofences ALTER COLUMN cache_version SET NOT NULL;
+ALTER TABLE geofences
+  ALTER COLUMN cache_version SET DEFAULT nextval('geofence_cache_version_seq');
 
 GRANT USAGE, SELECT ON SEQUENCE geofence_cache_version_seq TO geo_app;
