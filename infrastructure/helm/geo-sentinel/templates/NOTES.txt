@@ -1,0 +1,13 @@
+GEO Sentinel {{ .Chart.Version }} installed as release {{ .Release.Name }}.
+
+Services:
+  - core-api        :{{ .Values.coreApi.service.port }}
+  - ingest-gateway  :{{ .Values.ingestGateway.service.port }}
+  - camara-bridge   :{{ .Values.camaraBridge.service.port }}
+
+Dependencies (not bundled by default — see Chart.yaml notes):
+  - PostgreSQL + PostGIS (and optional TimescaleDB)
+  - Redis without AOF/RDB for live location TTL
+
+Apply migrations before first traffic:
+  go run ./scripts/migrate.go up

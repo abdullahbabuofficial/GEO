@@ -1,0 +1,36 @@
+# Prometheus scrape config for GEO Sentinel local stack.
+# Do not scrape labels that carry location coordinates.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8889"]
+
+  - job_name: core-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["core-api:8080"]
+        labels:
+          service: core-api
+
+  - job_name: ingest-gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ingest-gateway:8081"]
+        labels:
+          service: ingest-gateway
+
+  - job_name: camara-bridge
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["camara-bridge:8082"]
+        labels:
+          service: camara-bridge

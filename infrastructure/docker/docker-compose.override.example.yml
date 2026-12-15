@@ -1,0 +1,50 @@
+# Copy to docker-compose.override.yml (gitignored locally) for developer conveniences.
+#   cp infrastructure/docker/docker-compose.override.example.yml \
+#      infrastructure/docker/docker-compose.override.yml
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  core-api:
+    ports:
+      - "8080:8080"
+    # Uncomment when iterating on Go sources without full rebuild:
+    # volumes:
+    #   - ../../services/core-api:/src/services/core-api:ro
+
+  ingest-gateway:
+    ports:
+      - "8081:8081"
+
+  camara-bridge:
+    ports:
+      - "8082:8082"
+
+  camara-simulator:
+    ports:
+      - "8090:8090"
+
+  grafana:
+    ports:
+      - "3000:3000"
+
+  prometheus:
+    ports:
+      - "9090:9090"
+
+  # Optional device load harness (Agent A6). Leave camara simulator ownership to A4.
+  device-simulator:
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ../../simulators/devices:/app:ro
+    command: ["python", "load_harness.py", "--help"]
+    profiles: ["simulate"]
+    depends_on:
+      - ingest-gateway

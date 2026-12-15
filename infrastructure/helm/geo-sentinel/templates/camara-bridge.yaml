@@ -1,0 +1,70 @@
+{{- if .Values.camaraBridge.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "geo-sentinel.fullname" . }}-camara-bridge
+  labels:
+    {{- include "geo-sentinel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: camara-bridge
+spec:
+  replicas: {{ .Values.camaraBridge.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "geo-sentinel.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: camara-bridge
+  template:
+    metadata:
+      labels:
+        {{- include "geo-sentinel.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: camara-bridge
+    spec:
+      serviceAccountName: {{ include "geo-sentinel.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: camara-bridge
+          image: "{{ .Values.camaraBridge.image.repository }}:{{ .Values.camaraBridge.image.tag }}"
+          imagePullPolicy: {{ .Values.camaraBridge.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.camaraBridge.service.port }}
+          env:
+            - name: CAMARA_BRIDGE_ADDR
+              value: ":{{ .Values.camaraBridge.service.port }}"
+            - name: GEO_ENV
+              value: {{ .Values.config.geoEnv | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.existingSecret }}
+                  key: database-url
+            - name: REDIS_URL
+              value: "redis://{{ .Values.redis.host }}:{{ .Values.redis.port }}/0"
+            {{- range $k, $v := .Values.camaraBridge.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.camaraBridge.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "geo-sentinel.fullname" . }}-camara-bridge
+  labels:
+    {{- include "geo-sentinel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: camara-bridge
+spec:
+  type: {{ .Values.camaraBridge.service.type }}
+  selector:
+    {{- include "geo-sentinel.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: camara-bridge
+  ports:
+    - name: http
+      port: {{ .Values.camaraBridge.service.port }}
+      targetPort: http
+{{- end }}
