@@ -257,6 +257,25 @@ func adminQuery(ctx context.Context, pool *pgxpool.Pool, ownerID, sql string, id
 
 func startGeoDB(t *testing.T, ctx context.Context) (ownerDSN, appDSN string, cleanup func()) {
 	t.Helper()
+	if env := os.Getenv("GEO_TEST_DATABASE_URL"); env != "" {
+		ownerDSN = env
+		u, err := url.Parse(ownerDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.User = url.UserPassword("geo_app", "geo_app_dev_change_me")
+		appDSN = u.String()
+		cleanup = func() {}
+		root := moduleRoot(t)
+		mig := exec.CommandContext(ctx, "go", "run", "./scripts", "up")
+		mig.Dir = root
+		mig.Env = append(os.Environ(), "DATABASE_URL="+ownerDSN)
+		mout, err := mig.CombinedOutput()
+		if err != nil {
+			t.Fatalf("migrate: %v %s", err, mout)
+		}
+		return ownerDSN, appDSN, cleanup
+	}
 	bin := "docker"
 	if exec.Command("docker", "info").Run() != nil {
 		bin = "sudo"
