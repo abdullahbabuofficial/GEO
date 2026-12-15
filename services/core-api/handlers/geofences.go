@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,10 +20,26 @@ import (
 
 // geofenceCacheMu covers only the cache refresh after the request transaction
 // has committed and released its connection.
+const (
+	// geofenceTombstoneTTL is how long a delete blocks an older snapshot.
+	// It is longer than a request transaction, then the tombstone can be dropped.
+	geofenceTombstoneTTL = 5 * time.Minute
+	// geofenceVersionCap bounds the version map. Only tombstones are pruned to meet it.
+	geofenceVersionCap = 4096
+)
+
 var (
 	geofenceCacheMu    sync.Mutex
 	memoryFenceVersion atomic.Int64
+	geofenceNow        = time.Now
 )
+
+// geofenceCacheMark is one applied version. Tombstones expire; live entries do not.
+type geofenceCacheMark struct {
+	version   int64
+	tombstone bool
+	expires   time.Time
+}
 
 type geofenceCreateBody struct {
 	Name        string      `json:"name"`
@@ -382,23 +399,60 @@ func (a *API) applyGeofenceCache(snapshot Geofence, version int64, remove bool) 
 	geofenceCacheMu.Lock()
 	defer geofenceCacheMu.Unlock()
 	if a.fenceVersions == nil {
-		a.fenceVersions = map[string]int64{}
+		a.fenceVersions = map[string]geofenceCacheMark{}
 	}
+	now := geofenceNow()
+	a.pruneFenceVersions(now)
 	key := snapshot.OwnerID + "\x00" + snapshot.ID
 	if seen, ok := a.fenceVersions[key]; ok {
-		if version < seen {
+		if seen.tombstone && !seen.expires.After(now) {
+			delete(a.fenceVersions, key)
+		} else if version < seen.version {
 			return
-		}
-		if version == seen && !remove {
+		} else if version == seen.version && !remove {
 			return
 		}
 	}
-	a.fenceVersions[key] = version
 	if remove {
+		a.fenceVersions[key] = geofenceCacheMark{
+			version:   version,
+			tombstone: true,
+			expires:   now.Add(geofenceTombstoneTTL),
+		}
 		a.resources().DeleteGeofence(snapshot.OwnerID, snapshot.ID)
+		a.pruneFenceVersions(now)
 		return
 	}
+	a.fenceVersions[key] = geofenceCacheMark{version: version}
 	a.resources().PutGeofence(snapshot)
+}
+
+func (a *API) pruneFenceVersions(now time.Time) {
+	for key, mark := range a.fenceVersions {
+		if mark.tombstone && !mark.expires.After(now) {
+			delete(a.fenceVersions, key)
+		}
+	}
+	if len(a.fenceVersions) <= geofenceVersionCap {
+		return
+	}
+	type aged struct {
+		key     string
+		expires time.Time
+	}
+	var tombs []aged
+	for key, mark := range a.fenceVersions {
+		if mark.tombstone {
+			tombs = append(tombs, aged{key: key, expires: mark.expires})
+		}
+	}
+	sort.Slice(tombs, func(i, j int) bool { return tombs[i].expires.Before(tombs[j].expires) })
+	for _, tomb := range tombs {
+		if len(a.fenceVersions) <= geofenceVersionCap {
+			return
+		}
+		delete(a.fenceVersions, tomb.key)
+	}
 }
 
 func writePersistError(w http.ResponseWriter, err error) {

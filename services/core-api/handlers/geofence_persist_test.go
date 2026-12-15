@@ -13,6 +13,31 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func TestGeofenceTombstoneExpiresButHoldsWithinTTL(t *testing.T) {
+	api := &API{Resources: NewResourceStore()}
+	now := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+	prev := geofenceNow
+	geofenceNow = func() time.Time { return now }
+	t.Cleanup(func() { geofenceNow = prev })
+
+	live := Geofence{ID: "g", OwnerID: "o", Name: "new", Enabled: true}
+	api.applyGeofenceCache(live, 2, false)
+	api.applyGeofenceCache(live, 3, true)
+	api.applyGeofenceCache(Geofence{ID: "g", OwnerID: "o", Name: "older", Enabled: true}, 2, false)
+	if _, ok := api.resources().GetGeofence("o", "g"); ok {
+		t.Fatal("older snapshot resurrected a fence inside the tombstone TTL")
+	}
+	if _, ok := api.fenceVersions["o\x00g"]; !ok {
+		t.Fatal("tombstone dropped inside the TTL")
+	}
+
+	now = now.Add(geofenceTombstoneTTL + time.Second)
+	api.applyGeofenceCache(Geofence{ID: "other", OwnerID: "o", Name: "sweep"}, 1, false)
+	if _, ok := api.fenceVersions["o\x00g"]; ok {
+		t.Fatal("expired tombstone still stored")
+	}
+}
+
 func TestGeofenceCacheSkipsOlderSnapshot(t *testing.T) {
 	api := &API{Resources: NewResourceStore()}
 	newer := Geofence{ID: "g", OwnerID: "o", Name: "new", Enabled: true}

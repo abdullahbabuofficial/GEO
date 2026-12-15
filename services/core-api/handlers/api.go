@@ -24,8 +24,8 @@ type API struct {
 	Redis     *redis.Client
 	Resources *ResourceStore
 	// fenceVersions records the newest applied geofence cache version per
-	// owner and id, including tombstones for deletes. Guarded by geofenceCacheMu.
-	fenceVersions   map[string]int64
+	// owner and id. Tombstones expire; live entries stay. Guarded by geofenceCacheMu.
+	fenceVersions   map[string]geofenceCacheMark
 	LiveTTL         time.Duration
 	Ready           func() error
 	ClearLiveDevice LiveDeviceClearer
