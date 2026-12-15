@@ -21,6 +21,10 @@ type SoftwareCeremony struct {
 	UserHandle []byte
 	// SignCount is written into authenticator data. Zero is a real counter value.
 	SignCount uint32
+	// CrossOrigin is written into clientDataJSON. Browsers set it for iframe ceremonies.
+	CrossOrigin bool
+	// ClientType overrides the WebAuthn clientData type. Empty uses the ceremony default.
+	ClientType string
 }
 
 // SoftwareAuthenticator is an in-process ES256 passkey for tests.
@@ -61,7 +65,7 @@ func (a *SoftwareAuthenticator) Create(c SoftwareCeremony) (CreationCredential, 
 	if err != nil {
 		return CreationCredential{}, err
 	}
-	clientData, err := marshalClientData("webauthn.create", c.Challenge, c.Origin)
+	clientData, err := marshalClientData(ceremonyType(c, "webauthn.create"), c.Challenge, c.Origin, c.CrossOrigin)
 	if err != nil {
 		return CreationCredential{}, err
 	}
@@ -85,13 +89,59 @@ func (a *SoftwareAuthenticator) Create(c SoftwareCeremony) (CreationCredential, 
 	}, nil
 }
 
+// CreatePacked returns a self-attested packed creation credential.
+// validSig false signs with a different key so the self-signature does not verify.
+func (a *SoftwareAuthenticator) CreatePacked(c SoftwareCeremony, validSig bool) (CreationCredential, error) {
+	authData, err := a.authenticatorData(c.RPID, c.SignCount, true)
+	if err != nil {
+		return CreationCredential{}, err
+	}
+	clientData, err := marshalClientData(ceremonyType(c, "webauthn.create"), c.Challenge, c.Origin, c.CrossOrigin)
+	if err != nil {
+		return CreationCredential{}, err
+	}
+	signer := a
+	if !validSig {
+		other, err := NewSoftwareAuthenticator()
+		if err != nil {
+			return CreationCredential{}, err
+		}
+		signer = other
+	}
+	sig, err := signer.sign(authData, clientData)
+	if err != nil {
+		return CreationCredential{}, err
+	}
+	attObj, err := webauthncbor.Marshal(map[string]any{
+		"fmt": "packed",
+		"attStmt": map[string]any{
+			"alg": int64(-7),
+			"sig": sig,
+		},
+		"authData": authData,
+	})
+	if err != nil {
+		return CreationCredential{}, err
+	}
+	id := EncodeB64(a.credentialID)
+	return CreationCredential{
+		ID:    id,
+		RawID: id,
+		Type:  "public-key",
+		Response: &CreationResponse{
+			ClientDataJSON:    EncodeB64(clientData),
+			AttestationObject: EncodeB64(attObj),
+		},
+	}, nil
+}
+
 // Assert returns a flat WebAuthn assertion for this credential.
 func (a *SoftwareAuthenticator) Assert(c SoftwareCeremony) (Assertion, error) {
 	authData, err := a.authenticatorData(c.RPID, c.SignCount, false)
 	if err != nil {
 		return Assertion{}, err
 	}
-	clientData, err := marshalClientData("webauthn.get", c.Challenge, c.Origin)
+	clientData, err := marshalClientData(ceremonyType(c, "webauthn.get"), c.Challenge, c.Origin, c.CrossOrigin)
 	if err != nil {
 		return Assertion{}, err
 	}
@@ -180,7 +230,14 @@ type coseEC2Key struct {
 	Y   []byte `cbor:"-3,keyasint"`
 }
 
-func marshalClientData(typ, challenge, origin string) ([]byte, error) {
+func ceremonyType(c SoftwareCeremony, fallback string) string {
+	if c.ClientType != "" {
+		return c.ClientType
+	}
+	return fallback
+}
+
+func marshalClientData(typ, challenge, origin string, cross bool) ([]byte, error) {
 	return json.Marshal(struct {
 		Type        string `json:"type"`
 		Challenge   string `json:"challenge"`
@@ -190,6 +247,6 @@ func marshalClientData(typ, challenge, origin string) ([]byte, error) {
 		Type:        typ,
 		Challenge:   challenge,
 		Origin:      origin,
-		CrossOrigin: false,
+		CrossOrigin: cross,
 	})
 }

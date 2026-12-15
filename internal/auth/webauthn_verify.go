@@ -3,13 +3,16 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/elliptic"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 )
@@ -154,6 +157,9 @@ func (s *Service) verifyAssertion(ctx context.Context, c *Ceremony, raw *Asserti
 	if err != nil {
 		return nil, unauthorized(err)
 	}
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
 	creds, err := s.Store.ListCredentials(ctx, c.OwnerID)
 	if err != nil {
 		return nil, err
@@ -213,6 +219,9 @@ func (s *Service) verifyAttestation(c *Ceremony, cred CreationCredential) (*weba
 	if err != nil {
 		return nil, unauthorized(err)
 	}
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
 	wa, err := s.wa()
 	if err != nil {
 		return nil, err
@@ -225,7 +234,38 @@ func (s *Service) verifyAttestation(c *Ceremony, cred CreationCredential) (*weba
 	if len(verified.ID) == 0 || len(verified.PublicKey) == 0 {
 		return nil, ErrUnauthorized
 	}
+	if err := validateCredentialPublicKey(verified.PublicKey); err != nil {
+		return nil, ErrUnauthorized
+	}
 	return verified, nil
+}
+
+// validateCredentialPublicKey accepts only the algorithms advertised in
+// creation options: ES256 (-7) and RS256 (-257). The COSE key must be a real
+// point or modulus. "none" attestation does not check this on its own.
+func validateCredentialPublicKey(pub []byte) error {
+	key, err := webauthncose.ParsePublicKey(pub)
+	if err != nil {
+		return ErrUnauthorized
+	}
+	switch k := key.(type) {
+	case webauthncose.EC2PublicKeyData:
+		if k.Algorithm != -7 || k.Curve != 1 || len(k.XCoord) != 32 || len(k.YCoord) != 32 {
+			return ErrUnauthorized
+		}
+		x := new(big.Int).SetBytes(k.XCoord)
+		y := new(big.Int).SetBytes(k.YCoord)
+		if !elliptic.P256().IsOnCurve(x, y) {
+			return ErrUnauthorized
+		}
+	case webauthncose.RSAPublicKeyData:
+		if k.Algorithm != -257 || len(k.Modulus) < 256 || len(k.Exponent) == 0 {
+			return ErrUnauthorized
+		}
+	default:
+		return ErrUnauthorized
+	}
+	return nil
 }
 
 func credentialFromAttestation(ownerID, friendly string, verified *webauthn.Credential, now time.Time) Credential {

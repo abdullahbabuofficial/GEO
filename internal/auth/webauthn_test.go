@@ -135,6 +135,55 @@ func assertionRequest(t *testing.T, svc *auth.Service, soft *auth.SoftwareAuthen
 	}
 }
 
+func TestPackedSelfSignature(t *testing.T) {
+	ctx := context.Background()
+	svc := newAuthService(t)
+	opts, err := svc.BeginBootstrap(ctx, "Owner")
+	require.NoError(t, err)
+	soft, err := auth.NewSoftwareAuthenticator()
+	require.NoError(t, err)
+	bad, err := soft.CreatePacked(auth.SoftwareCeremony{
+		RPID: svc.RPID, Origin: svc.RPOrigins[0], Challenge: opts.Challenge,
+	}, false)
+	require.NoError(t, err)
+	_, err = svc.Bootstrap(ctx, auth.SetupRequest{
+		BootstrapToken: svc.BootstrapToken,
+		DisplayName:    "Owner",
+		CeremonyID:     opts.CeremonyID,
+		Attestation:    bad,
+	})
+	require.ErrorIs(t, err, auth.ErrUnauthorized)
+	st, err := svc.Status(ctx)
+	require.NoError(t, err)
+	require.False(t, st.SetupCompleted)
+
+	opts, err = svc.BeginBootstrap(ctx, "Owner")
+	require.NoError(t, err)
+	good, err := soft.CreatePacked(auth.SoftwareCeremony{
+		RPID: svc.RPID, Origin: svc.RPOrigins[0], Challenge: opts.Challenge,
+	}, true)
+	require.NoError(t, err)
+	res, err := svc.Bootstrap(ctx, auth.SetupRequest{
+		BootstrapToken: svc.BootstrapToken,
+		DisplayName:    "Owner",
+		CeremonyID:     opts.CeremonyID,
+		Attestation:    good,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, res.SessionToken)
+}
+
+func TestFinishLoginRejectsCrossOrigin(t *testing.T) {
+	ctx := context.Background()
+	svc := newAuthService(t)
+	_, soft := mustBootstrap(t, svc, "Owner")
+	req := assertionRequest(t, svc, soft, auth.SoftwareCeremony{
+		RPID: svc.RPID, Origin: svc.RPOrigins[0], SignCount: 1, CrossOrigin: true,
+	}, false)
+	_, err := svc.FinishLogin(ctx, req)
+	require.ErrorIs(t, err, auth.ErrUnauthorized)
+}
+
 func TestFinishLoginRejectsCeremonyIDAndScaffold(t *testing.T) {
 	ctx := context.Background()
 	svc := newAuthService(t)

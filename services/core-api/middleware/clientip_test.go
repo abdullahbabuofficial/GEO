@@ -123,6 +123,71 @@ func TestResolveClientIPTrustsProxyHop(t *testing.T) {
 	}
 }
 
+func TestUnresolvedProxyHostDoesNotTrustEveryone(t *testing.T) {
+	set := newTrustedProxies("", "nginx")
+	set.lookup = func(context.Context, string) ([]string, error) {
+		return nil, errors.New("no such host")
+	}
+	set.refresh()
+	if nets := set.current(); len(nets) != 0 {
+		t.Fatalf("unresolved nginx trusted %d networks", len(nets))
+	}
+	req := httptestRequest("203.0.113.9:1234")
+	req.Header.Set("X-Forwarded-For", "198.51.100.8")
+	req.Header.Set("Host", "nginx")
+	if got := resolveClientIP(req, set.current()); got != "203.0.113.9" {
+		t.Fatalf("unresolved host trusted XFF: %s", got)
+	}
+}
+
+func TestSeveralProxyAddressesDoNotTrustEveryone(t *testing.T) {
+	set := newTrustedProxies("", "nginx")
+	set.lookup = func(context.Context, string) ([]string, error) {
+		return []string{"10.1.1.1", "10.2.2.2", "2001:db8::1"}, nil
+	}
+	set.refresh()
+	for _, network := range set.current() {
+		ones, bits := network.Mask.Size()
+		if ones != bits {
+			t.Fatalf("resolved address became a range: %s/%d", network.IP, ones)
+		}
+	}
+	// An address DNS did not return is not a proxy, even if it supplies XFF.
+	req := httptestRequest("203.0.113.9:1234")
+	req.Header.Set("X-Forwarded-For", "198.51.100.50")
+	req.Header.Set("X-Real-IP", "10.1.1.1")
+	if got := resolveClientIP(req, set.current()); got != "203.0.113.9" {
+		t.Fatalf("unlisted peer was trusted: %s", got)
+	}
+	// A resolved nginx address is the trusted hop. The rightmost untrusted
+	// XFF value is the client; a spoofed leftmost value is not.
+	proxied := httptestRequest("10.1.1.1:8080")
+	proxied.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.20")
+	if got := resolveClientIP(proxied, set.current()); got != "203.0.113.20" {
+		t.Fatalf("xff chain through resolved nginx: %s", got)
+	}
+}
+
+func TestRequestCannotAddTrustedProxyAddress(t *testing.T) {
+	set := newTrustedProxies("", "nginx")
+	set.lookup = func(context.Context, string) ([]string, error) {
+		return []string{"10.1.1.1"}, nil
+	}
+	set.refresh()
+	before := len(set.current())
+	req := httptestRequest("203.0.113.9:9")
+	req.Host = "203.0.113.9"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("X-Real-IP", "203.0.113.9")
+	_ = resolveClientIP(req, set.current())
+	if got := len(set.current()); got != before {
+		t.Fatalf("request grew trusted set %d -> %d", before, got)
+	}
+	if got := resolveClientIP(req, set.current()); got != "203.0.113.9" {
+		t.Fatalf("attacker address became the client via XFF: %s", got)
+	}
+}
+
 func httptestRequest(remote string) *http.Request {
 	req, _ := http.NewRequest(http.MethodPost, "http://core/api", nil)
 	req.RemoteAddr = remote

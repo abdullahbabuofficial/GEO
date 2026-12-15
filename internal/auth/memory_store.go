@@ -266,6 +266,10 @@ const (
 	anonymousCeremoniesPerIP     = 8
 	authenticatedCeremoniesPerIP = 30
 	ceremonyRateWindow           = time.Minute
+	// maxCeremonyRateKeys bounds the per-IP limiter. A rejected address is not
+	// inserted. When the map is full, the quietest address is forgotten so a
+	// rotating source cannot grow it without limit.
+	maxCeremonyRateKeys = 128
 )
 
 type ceremonyRate struct {
@@ -291,6 +295,62 @@ func pruneRate(stamps []time.Time, now time.Time) []time.Time {
 	return out
 }
 
+func (m *MemoryStore) pruneRatesLocked(now time.Time) {
+	for ip, rate := range m.ceremonyRates {
+		rate.anonymous = pruneRate(rate.anonymous, now)
+		rate.authenticated = pruneRate(rate.authenticated, now)
+		if len(rate.anonymous) == 0 && len(rate.authenticated) == 0 {
+			delete(m.ceremonyRates, ip)
+		}
+	}
+}
+
+func latestRateStamp(rate *ceremonyRate) time.Time {
+	var latest time.Time
+	for _, ts := range rate.anonymous {
+		if ts.After(latest) {
+			latest = ts
+		}
+	}
+	for _, ts := range rate.authenticated {
+		if ts.After(latest) {
+			latest = ts
+		}
+	}
+	return latest
+}
+
+func (m *MemoryStore) evictOldestRateLocked() {
+	var oldestIP string
+	var oldest time.Time
+	for ip, rate := range m.ceremonyRates {
+		ts := latestRateStamp(rate)
+		if oldestIP == "" || ts.Before(oldest) {
+			oldestIP = ip
+			oldest = ts
+		}
+	}
+	if oldestIP != "" {
+		delete(m.ceremonyRates, oldestIP)
+	}
+}
+
+func (m *MemoryStore) noteCeremonyRateLocked(ip string, authenticated bool, now time.Time) {
+	rate := m.ceremonyRates[ip]
+	if rate == nil {
+		if len(m.ceremonyRates) >= maxCeremonyRateKeys {
+			m.evictOldestRateLocked()
+		}
+		rate = &ceremonyRate{}
+		m.ceremonyRates[ip] = rate
+	}
+	if authenticated {
+		rate.authenticated = append(rate.authenticated, now)
+		return
+	}
+	rate.anonymous = append(rate.anonymous, now)
+}
+
 func (m *MemoryStore) countCeremonyClassesLocked() (anonymous, authenticated int) {
 	for _, c := range m.ceremonies {
 		if c.Authenticated {
@@ -307,25 +367,18 @@ func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 	defer m.mu.Unlock()
 	now := time.Now().UTC()
 	m.pruneCeremoniesLocked(now)
+	m.pruneRatesLocked(now)
 	if _, replacing := m.ceremonies[c.ID]; replacing {
 		m.ceremonies[c.ID] = c
 		return nil
 	}
 	authn := c.Authenticated
 	if c.ClientIP != "" {
-		rate := m.ceremonyRates[c.ClientIP]
-		if rate == nil {
-			rate = &ceremonyRate{}
-			m.ceremonyRates[c.ClientIP] = rate
-		}
-		if authn {
-			rate.authenticated = pruneRate(rate.authenticated, now)
-			if len(rate.authenticated) >= authenticatedCeremoniesPerIP {
+		if rate := m.ceremonyRates[c.ClientIP]; rate != nil {
+			if authn && len(rate.authenticated) >= authenticatedCeremoniesPerIP {
 				return ErrTooManyCeremonies
 			}
-		} else {
-			rate.anonymous = pruneRate(rate.anonymous, now)
-			if len(rate.anonymous) >= anonymousCeremoniesPerIP {
+			if !authn && len(rate.anonymous) >= anonymousCeremoniesPerIP {
 				return ErrTooManyCeremonies
 			}
 		}
@@ -340,12 +393,7 @@ func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 		return ErrTooManyCeremonies
 	}
 	if c.ClientIP != "" {
-		rate := m.ceremonyRates[c.ClientIP]
-		if authn {
-			rate.authenticated = append(rate.authenticated, now)
-		} else {
-			rate.anonymous = append(rate.anonymous, now)
-		}
+		m.noteCeremonyRateLocked(c.ClientIP, authn, now)
 	}
 	m.ceremonies[c.ID] = c
 	return nil
