@@ -8,7 +8,8 @@ type UiState = {
 };
 
 export const useUiStore = create<UiState>((set) => ({
-  mapSheetOpen: true,
+  // Closed until Devices is opened, so empty-map actions stay in the tab order.
+  mapSheetOpen: false,
   setMapSheetOpen: (open) => set({ mapSheetOpen: open }),
   stepUpVerified: false,
   setStepUpVerified: (ok) => set({ stepUpVerified: ok }),
