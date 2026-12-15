@@ -1,21 +1,31 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
+
+// LiveDeviceClearer deletes volatile Redis live:device:{id} state on revoke.
+type LiveDeviceClearer func(ctx context.Context, deviceID string) error
 
 // API holds shared dependencies for HTTP handlers.
 type API struct {
-	Auth  *auth.Service
-	Store auth.Store
-	DB    *pgxpool.Pool
-	Ready func() error
+	Auth            *auth.Service
+	Store           auth.Store
+	DB              *pgxpool.Pool
+	Redis           *redis.Client
+	Resources       *ResourceStore
+	LiveTTL         time.Duration
+	Ready           func() error
+	ClearLiveDevice LiveDeviceClearer
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -27,25 +37,45 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, auth.ErrAlreadySetup):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "setup_already_completed"})
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": map[string]any{"code": "conflict", "message": "setup_already_completed"},
+		})
 	case errors.Is(err, auth.ErrInvalidBootstrap):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_bootstrap_token"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"error": map[string]any{"code": "unauthorized", "message": "invalid_bootstrap_token"},
+		})
 	case errors.Is(err, auth.ErrUnauthorized), errors.Is(err, auth.ErrInvalidSession):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"error": map[string]any{"code": "unauthorized", "message": "unauthorized"},
+		})
 	case errors.Is(err, auth.ErrSessionExpired):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "expired_session"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"error": map[string]any{"code": "unauthorized", "message": "expired_session"},
+		})
 	case errors.Is(err, auth.ErrStepUpRequired):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "step_up_required"})
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": map[string]any{"code": "step_up_required", "message": "Fresh FIDO2 step-up required"},
+		})
 	case errors.Is(err, auth.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]any{"code": "not_found", "message": "not found"},
+		})
 	case errors.Is(err, auth.ErrInvalidEnrollment), errors.Is(err, auth.ErrCeremonyExpired):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": err.Error()},
+		})
 	case errors.Is(err, auth.ErrInvalidRecovery):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_recovery_code"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"error": map[string]any{"code": "unauthorized", "message": "invalid_recovery_code"},
+		})
 	case errors.Is(err, auth.ErrSetupIncomplete):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "setup_required"})
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": map[string]any{"code": "conflict", "message": "setup_required"},
+		})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal_error"})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error": map[string]any{"code": "internal_error", "message": "internal_error"},
+		})
 	}
 }
 

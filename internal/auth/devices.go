@@ -26,6 +26,15 @@ type EnrollStartResult struct {
 type EnrollConfirmRequest struct {
 	EnrollmentToken string `json:"enrollment_token"`
 	DevicePublicKey string `json:"device_public_key"`
+	DeviceLabel     string `json:"device_label,omitempty"`
+	Platform        string `json:"platform,omitempty"`
+}
+
+// EnrollConfirmResult is returned once with the plaintext device credential.
+type EnrollConfirmResult struct {
+	DeviceID    string `json:"device_id"`
+	DeviceToken string `json:"device_token"`
+	Device      Device `json:"-"`
 }
 
 const enrollTTL = 15 * time.Minute
@@ -69,8 +78,9 @@ func (s *Service) StartEnrollment(ctx context.Context, ownerID string, req Enrol
 	}, nil
 }
 
-// ConfirmEnrollment binds a device public key and activates the device.
-func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmRequest) (*Device, error) {
+// ConfirmEnrollment binds a device public key, issues a one-time device token,
+// and activates the device. The plaintext token is returned only once.
+func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmRequest) (*EnrollConfirmResult, error) {
 	if req.EnrollmentToken == "" {
 		return nil, ErrInvalidEnrollment
 	}
@@ -89,14 +99,29 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmReques
 	if err != nil || len(pub) == 0 {
 		pub, _ = RandomBytes(32)
 	}
+	tokenPlain, tokenHash, err := NewSessionToken()
+	if err != nil {
+		return nil, err
+	}
+	if req.DeviceLabel != "" {
+		d.Label = req.DeviceLabel
+	}
+	if req.Platform != "" {
+		d.Platform = req.Platform
+	}
 	d.DevicePublicKey = pub
+	d.DeviceTokenHash = tokenHash
 	d.Status = DeviceActive
 	d.EnrollmentSecretHash = nil
 	d.EnrollmentTokenExp = nil
 	if err := s.Store.UpdateDevice(ctx, *d); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return &EnrollConfirmResult{
+		DeviceID:    d.ID,
+		DeviceToken: tokenPlain,
+		Device:      *d,
+	}, nil
 }
 
 // ListDevices returns devices for an owner.

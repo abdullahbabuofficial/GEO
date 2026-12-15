@@ -96,6 +96,7 @@ type Device struct {
 	Platform             string
 	Status               string
 	DevicePublicKey      []byte
+	DeviceTokenHash      []byte // hash of one-time device credential issued at confirm
 	EnrollmentSecretHash []byte
 	EnrollmentTokenExp   *time.Time
 	LastSeenAt           *time.Time

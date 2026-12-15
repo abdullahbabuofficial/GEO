@@ -80,7 +80,7 @@ func CSRF(next http.Handler) http.Handler {
 				Path:     "/",
 				HttpOnly: false,
 				SameSite: http.SameSiteLaxMode,
-				Secure:   false,
+				Secure:   cookieSecure(),
 				Expires:  time.Now().Add(24 * time.Hour),
 			})
 		}
@@ -186,6 +186,21 @@ func RequestIDFrom(ctx context.Context) string {
 	return v
 }
 
+// cookieSecure reports whether Set-Cookie should include Secure.
+// True when GEO_ENV=production/prod or GEO_COOKIE_SECURE=true; false only in development.
+func cookieSecure() bool {
+	if v := strings.TrimSpace(os.Getenv("GEO_COOKIE_SECURE")); v != "" {
+		switch strings.ToLower(v) {
+		case "1", "true", "yes", "on":
+			return true
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("GEO_ENV")))
+	return env == "production" || env == "prod"
+}
+
 // SetSessionCookie writes the HTTP-only session cookie.
 func SetSessionCookie(w http.ResponseWriter, name, token string, expires time.Time) {
 	if name == "" {
@@ -197,7 +212,7 @@ func SetSessionCookie(w http.ResponseWriter, name, token string, expires time.Ti
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   false, // nginx terminates TLS in prod; enable via env later
+		Secure:   cookieSecure(),
 		Expires:  expires,
 	})
 }
@@ -212,6 +227,8 @@ func ClearSessionCookie(w http.ResponseWriter, name string) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   cookieSecure(),
+		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
 	})

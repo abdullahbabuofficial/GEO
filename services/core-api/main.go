@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,10 +36,34 @@ func main() {
 		authSvc.StepUpTTL = auth.DefaultStepUpTTL()
 	}
 
+	// Production: refuse empty bootstrap token so insecure open setup cannot linger.
+	if isProduction() && strings.TrimSpace(authSvc.BootstrapToken) == "" {
+		log.Printf("GEO_ENV=production: bootstrap token unset (setup disabled until token configured)")
+	}
+
+	ttlSec, _ := strconv.Atoi(os.Getenv("LIVE_LOCATION_TTL_SECONDS"))
+	if ttlSec <= 0 {
+		ttlSec = 90
+	}
+
+	rdb := handlers.ParseRedisURL(os.Getenv("REDIS_URL"))
+	if rdb != nil {
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if err := rdb.Ping(pingCtx).Err(); err != nil {
+			log.Printf("redis unavailable at startup (live locations will return empty): %v", err)
+		}
+		cancel()
+	} else {
+		log.Printf("REDIS_URL unset — live locations return empty lists")
+	}
+
 	api := &handlers.API{
-		Auth:  authSvc,
-		Store: store,
-		DB:    pool,
+		Auth:      authSvc,
+		Store:     store,
+		DB:        pool,
+		Redis:     rdb,
+		Resources: handlers.NewResourceStore(),
+		LiveTTL:   time.Duration(ttlSec) * time.Second,
 		Ready: func() error {
 			if pool == nil {
 				return nil
@@ -73,4 +99,12 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	if rdb != nil {
+		_ = rdb.Close()
+	}
+}
+
+func isProduction() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("GEO_ENV")))
+	return env == "production" || env == "prod"
 }

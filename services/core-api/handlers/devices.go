@@ -10,6 +10,7 @@ import (
 func deviceDTO(d *auth.Device) map[string]any {
 	out := map[string]any{
 		"id":         d.ID,
+		"device_id":  d.ID,
 		"label":      d.Label,
 		"platform":   d.Platform,
 		"status":     d.Status,
@@ -45,18 +46,22 @@ func (a *API) EnrollStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // EnrollConfirm confirms enrollment from the device.
+// Returns device_id + one-time device_token for native clients.
 func (a *API) EnrollConfirm(w http.ResponseWriter, r *http.Request) {
 	var req auth.EnrollConfirmRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
 		return
 	}
-	d, err := a.Auth.ConfirmEnrollment(r.Context(), req)
+	res, err := a.Auth.ConfirmEnrollment(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, deviceDTO(d))
+	out := deviceDTO(&res.Device)
+	out["device_id"] = res.DeviceID
+	out["device_token"] = res.DeviceToken
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ListDevices lists enrolled devices.
@@ -94,7 +99,7 @@ func (a *API) GetDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, deviceDTO(d))
 }
 
-// RevokeDevice revokes a device.
+// RevokeDevice revokes a device and clears volatile live:device:{id} state.
 func (a *API) RevokeDevice(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -106,6 +111,11 @@ func (a *API) RevokeDevice(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if a.ClearLiveDevice != nil {
+		_ = a.ClearLiveDevice(r.Context(), id)
+	} else if a.Redis != nil {
+		_ = a.Redis.Del(r.Context(), "live:device:"+id).Err()
 	}
 	writeJSON(w, http.StatusOK, deviceDTO(d))
 }

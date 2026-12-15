@@ -88,7 +88,12 @@ func TestBootstrapOnceOnlyHTTP(t *testing.T) {
 }
 
 func TestRevokeDeviceHTTP(t *testing.T) {
-	_, _, h := testAPI(t)
+	api, _, h := testAPI(t)
+	clearedID := ""
+	api.ClearLiveDevice = func(ctx context.Context, deviceID string) error {
+		clearedID = deviceID
+		return nil
+	}
 
 	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
 		"bootstrap_token": "bootstrap-secret-test",
@@ -115,12 +120,17 @@ func TestRevokeDeviceHTTP(t *testing.T) {
 		"device_public_key": auth.EncodeB64([]byte("pubkey")),
 	}, nil)
 	require.Equal(t, http.StatusOK, confirm.Code)
+	var confirmBody map[string]any
+	require.NoError(t, json.Unmarshal(confirm.Body.Bytes(), &confirmBody))
+	require.Equal(t, enrollBody.DeviceID, confirmBody["device_id"])
+	require.NotEmpty(t, confirmBody["device_token"])
 
 	revoke := doJSON(t, h, http.MethodPost, "/api/v1/devices/"+enrollBody.DeviceID+"/revoke", nil, []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, revoke.Code)
 	var revBody map[string]any
 	require.NoError(t, json.Unmarshal(revoke.Body.Bytes(), &revBody))
 	require.Equal(t, "revoked", revBody["status"])
+	require.Equal(t, enrollBody.DeviceID, clearedID)
 }
 
 func TestUnauthorizedLocationDenial(t *testing.T) {

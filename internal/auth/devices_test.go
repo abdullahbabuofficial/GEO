@@ -32,13 +32,16 @@ func TestRevokeDevice(t *testing.T) {
 	require.NotEmpty(t, enroll.EnrollmentToken)
 	require.NotEmpty(t, enroll.QRPayload)
 
-	dev, err := svc.ConfirmEnrollment(ctx, auth.EnrollConfirmRequest{
+	res, err := svc.ConfirmEnrollment(ctx, auth.EnrollConfirmRequest{
 		EnrollmentToken: enroll.EnrollmentToken,
 		DevicePublicKey: auth.EncodeB64([]byte("device-pub")),
 	})
 	require.NoError(t, err)
-	require.Equal(t, auth.DeviceActive, dev.Status)
-	require.NotEmpty(t, dev.DevicePublicKey)
+	require.Equal(t, auth.DeviceActive, res.Device.Status)
+	require.NotEmpty(t, res.Device.DevicePublicKey)
+	require.Equal(t, enroll.DeviceID, res.DeviceID)
+	require.NotEmpty(t, res.DeviceToken)
+	require.NotEmpty(t, res.Device.DeviceTokenHash)
 
 	revoked, err := svc.RevokeDevice(ctx, boot.OwnerID, enroll.DeviceID)
 	require.NoError(t, err)
