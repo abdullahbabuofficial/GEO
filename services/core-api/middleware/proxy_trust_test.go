@@ -39,19 +39,21 @@ func TestSeveralProxyAddressesDoNotTrustEveryone(t *testing.T) {
 	set := newTrustedProxySetLookup("", "nginx", time.Millisecond, func(context.Context, string) ([]string, error) {
 		return []string{"10.1.1.1", "10.2.2.2", "2001:db8::1"}, nil
 	})
-	for _, network := range set.current() {
-		ones, bits := network.Mask.Size()
-		if ones != bits {
-			t.Fatalf("resolved address became a range: %s/%d", network.IP, ones)
-		}
+	if nets := set.current(); len(nets) != 0 {
+		t.Fatalf("multi-address nginx trusted %d networks", len(nets))
 	}
-	req := httptestRequest("203.0.113.9:1234")
-	req.Header.Set("X-Forwarded-For", "198.51.100.50")
-	req.Header.Set("X-Real-IP", "10.1.1.1")
-	applyTrustedRealIP(req, set.current())
-	if req.RemoteAddr != "203.0.113.9:1234" {
-		t.Fatalf("unlisted peer was trusted: %s", req.RemoteAddr)
+	proxied := httptestRequest("10.1.1.1:8080")
+	proxied.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.20")
+	applyTrustedRealIP(proxied, set.current())
+	if proxied.RemoteAddr != "10.1.1.1:8080" {
+		t.Fatalf("multi-address proxy trusted XFF: %s", proxied.RemoteAddr)
 	}
+}
+
+func TestSingleProxyAddressTrustsRightmostClient(t *testing.T) {
+	set := newTrustedProxySetLookup("", "nginx", time.Millisecond, func(context.Context, string) ([]string, error) {
+		return []string{"10.1.1.1"}, nil
+	})
 	proxied := httptestRequest("10.1.1.1:8080")
 	proxied.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.20")
 	applyTrustedRealIP(proxied, set.current())

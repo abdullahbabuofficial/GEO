@@ -19,11 +19,16 @@ services:
   core-api:
     ports:
       - "127.0.0.1:8080:8080"
+    environment:
+      # Soak publishes core-api directly. Runtime must be geo_app, never the
+      # superuser created by POSTGRES_USER.
+      DATABASE_URL: ${APP_DATABASE_URL:-postgres://geo_app:geo_app_dev_change_me@postgres:5432/geo_sentinel?sslmode=disable}
 
   ingest-gateway:
     ports:
       - "127.0.0.1:8081:8081"
     environment:
+      DATABASE_URL: ${APP_DATABASE_URL:-postgres://geo_app:geo_app_dev_change_me@postgres:5432/geo_sentinel?sslmode=disable}
       # Hardcoded short TTL for soak Redis expiry checks (ignore .env 90s default).
       LIVE_LOCATION_TTL_SECONDS: "3"
       INGEST_DEVICE_SECRETS: ${INGEST_DEVICE_SECRETS:-soak-device:soak-secret}

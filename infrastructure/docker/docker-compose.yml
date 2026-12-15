@@ -75,7 +75,8 @@ services:
     environment:
       <<: *go-env
       CORE_API_ADDR: ":8080"
-      GEO_TRUSTED_PROXIES: ${GEO_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
+      GEO_TRUSTED_PROXY_HOSTS: ${GEO_TRUSTED_PROXY_HOSTS:-nginx}
+      GEO_TRUSTED_PROXIES: ${GEO_TRUSTED_PROXIES:-}
       INGEST_GATEWAY_HEALTH_URL: ${INGEST_GATEWAY_HEALTH_URL:-http://ingest-gateway:8081/healthz}
       CAMARA_BRIDGE_HEALTH_URL: ${CAMARA_BRIDGE_HEALTH_URL:-http://camara-bridge:8082/healthz}
       CAMARA_UPSTREAM_HEALTH_URL: ${CAMARA_UPSTREAM_HEALTH_URL:-http://camara-simulator:8090/healthz}

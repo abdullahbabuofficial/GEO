@@ -134,8 +134,11 @@ func (t *trustedProxySet) refresh() {
 				nets = append(nets, ipNet(ip))
 			}
 		}
-		// Several addresses stay host routes. An empty answer is stored so a
-		// name that resolves to nothing does not keep a stale wider trust.
+		// One address is that host route. Zero or several addresses fail
+		// closed: the name adds no trust, so a spoofed XFF is ignored.
+		if len(nets) != 1 {
+			nets = nil
+		}
 		updated = append(updated, resolvedHost{host: host, nets: nets})
 	}
 	t.mu.Lock()
