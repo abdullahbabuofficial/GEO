@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://geo.sentinel/schemas/LiveUpdate.json",
   "title": "LiveUpdate",
-  "description": "Fan-out message on /ws/v1/live for owner map presence. Volatile; mirrors Redis live state.",
+  "description": "Fan-out message on /ws/v1/live (authenticated via owner session cookie geo_session / __Host-geo_session) for owner map presence, paired with live.hello and alert.event frames. Volatile; mirrors Redis live state (TTL <= 90s).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -56,6 +56,9 @@
       "minimum": 0,
       "maximum": 360
     },
+    "altitude_m": {
+      "type": "number"
+    },
     "recorded_at": {
       "type": "string",
       "format": "date-time"
@@ -63,6 +66,10 @@
     "stale": {
       "type": "boolean",
       "default": false
+    },
+    "mocked": {
+      "type": "boolean",
+      "description": "OS-reported mock location indicator, if reported by the device."
     }
   },
   "allOf": [

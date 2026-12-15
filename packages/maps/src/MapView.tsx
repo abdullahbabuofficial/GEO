@@ -12,6 +12,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { BLANK_DARK_STYLE } from './darkBasemap';
 import { resolveBasemapStyle } from './pmtiles';
 
+export type { LngLatLike, Map, StyleSpecification };
+
 export type MapViewHandle = {
   getMap: () => Map | null;
   flyTo: (center: LngLatLike, zoom?: number) => void;

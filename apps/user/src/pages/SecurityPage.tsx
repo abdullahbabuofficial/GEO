@@ -1,11 +1,41 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, deriveViewState, isApiClientError } from '@geo/api-client';
+import {
+  api,
+  deriveViewState,
+  isApiClientError,
+  isServiceUnavailable,
+  prepareCreationOptions,
+  serializeAttestation,
+} from '@geo/api-client';
 import { Button, useToast } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
+
+function describePasskeyError(err: unknown): string {
+  if (isServiceUnavailable(err)) {
+    return 'Service unavailable. Try again shortly.';
+  }
+  if (isApiClientError(err)) {
+    return err.message || 'Passkey registration failed.';
+  }
+  if (err instanceof DOMException) {
+    if (err.name === 'NotAllowedError') {
+      return 'Passkey prompt was cancelled or timed out. Retry when ready.';
+    }
+    if (err.name === 'InvalidStateError') {
+      return 'This authenticator is already registered for your account.';
+    }
+    return err.message || 'Authenticator could not create a passkey.';
+  }
+  return err instanceof Error ? err.message : 'Passkey registration failed.';
+}
 
 export function SecurityPage() {
   const toast = useToast();
   const qc = useQueryClient();
+  const [friendlyName, setFriendlyName] = useState('');
+  const [ceremonyStatus, setCeremonyStatus] = useState<string | null>(null);
+  const [ceremonyError, setCeremonyError] = useState<string | null>(null);
 
   const credsQ = useQuery({
     queryKey: ['auth', 'credentials'],
@@ -20,20 +50,59 @@ export function SecurityPage() {
   const sessions = sessionsQ.data?.sessions ?? [];
 
   const registerM = useMutation({
-    mutationFn: () => api.auth.registerBegin(),
-    onSuccess: () => {
+    mutationFn: async (label: string) => {
+      if (
+        typeof window === 'undefined' ||
+        !window.PublicKeyCredential ||
+        !navigator.credentials?.create
+      ) {
+        throw new Error(
+          'Passkey registration requires a WebAuthn-capable browser in a secure context.',
+        );
+      }
+
+      setCeremonyError(null);
+      setCeremonyStatus('Requesting registration options…');
+      const options = await api.auth.registerBegin();
+
+      setCeremonyStatus('Waiting for authenticator to create passkey…');
+      const publicKey = prepareCreationOptions(options);
+      const cred = (await navigator.credentials.create({
+        publicKey,
+      })) as PublicKeyCredential | null;
+
+      if (!cred) {
+        throw new Error('Passkey registration was cancelled.');
+      }
+
+      setCeremonyStatus('Verifying attestation…');
+      const attestation = serializeAttestation(cred);
+      return api.auth.registerFinish({
+        ceremonyId: options.ceremonyId,
+        attestation,
+        friendlyName: label.trim() || undefined,
+      });
+    },
+    onSuccess: (created) => {
+      setCeremonyStatus(null);
+      setCeremonyError(null);
+      setFriendlyName('');
       toast.push({
-        title: 'Passkey ceremony started',
-        description:
-          'Registration options issued. Complete the WebAuthn prompt on a physical authenticator when available.',
+        title: 'Passkey registered',
+        description: `${created.friendlyName || 'Passkey'} is now active for sign-in and step-up.`,
         tone: 'success',
       });
       void qc.invalidateQueries({ queryKey: ['auth', 'credentials'] });
     },
     onError: (err) => {
+      setCeremonyStatus(null);
+      const message = describePasskeyError(err);
+      setCeremonyError(message);
       toast.push({
-        title: 'Could not start registration',
-        description: isApiClientError(err) ? err.message : 'Registration begin failed.',
+        title: isServiceUnavailable(err)
+          ? 'Service temporarily unavailable'
+          : 'Could not register passkey',
+        description: message,
         tone: 'critical',
       });
     },
@@ -56,7 +125,11 @@ export function SecurityPage() {
     onError: (err) => {
       toast.push({
         title: 'Revoke failed',
-        description: isApiClientError(err) ? err.message : 'Could not revoke session.',
+        description: isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not revoke session.',
         tone: 'critical',
       });
     },
@@ -100,9 +173,42 @@ export function SecurityPage() {
             ))}
           </ul>
         )}
-        <Button onClick={() => registerM.mutate()} disabled={registerM.isPending}>
-          {registerM.isPending ? 'Starting…' : 'Add passkey'}
-        </Button>
+
+        <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end">
+          <label className="block flex-1 text-xs">
+            <span className="text-text-muted">Passkey label (optional)</span>
+            <input
+              type="text"
+              value={friendlyName}
+              onChange={(e) => setFriendlyName(e.target.value)}
+              placeholder="e.g. Hardware key or Touch ID"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 text-sm text-text"
+              disabled={registerM.isPending}
+            />
+          </label>
+          <Button
+            className="min-h-11"
+            onClick={() => registerM.mutate(friendlyName)}
+            disabled={registerM.isPending}
+          >
+            {registerM.isPending ? 'Registering…' : 'Add passkey'}
+          </Button>
+        </div>
+
+        {ceremonyStatus ? (
+          <p role="status" aria-live="polite" className="text-xs text-text-muted">
+            {ceremonyStatus}
+          </p>
+        ) : null}
+        {ceremonyError ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-geo border border-critical/40 bg-critical/10 px-3 py-2 text-xs text-critical"
+          >
+            {ceremonyError}
+          </div>
+        ) : null}
       </section>
 
       <section className="mt-4 space-y-3 rounded-geo border border-border bg-surface p-4">
@@ -125,6 +231,7 @@ export function SecurityPage() {
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="min-h-11"
                   disabled={revokeM.isPending}
                   onClick={() => revokeM.mutate({ id: s.id, current: s.current })}
                 >
@@ -134,7 +241,12 @@ export function SecurityPage() {
             ))}
           </ul>
         )}
-        <Button variant="secondary" onClick={() => logoutM.mutate()} disabled={logoutM.isPending}>
+        <Button
+          variant="secondary"
+          className="min-h-11"
+          onClick={() => logoutM.mutate()}
+          disabled={logoutM.isPending}
+        >
           Sign out
         </Button>
       </section>

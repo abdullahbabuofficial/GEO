@@ -64,6 +64,26 @@ func DetectTransition(fence Geofence, prev *Point, curr Point) Transition {
 	}
 }
 
+// DetectTransitionFromState compares a prior boolean inside/outside state against curr
+// without storing any prior coordinate. Returns the transition and the new inside state.
+func DetectTransitionFromState(prevInside *bool, fence Geofence, curr Point) (Transition, bool) {
+	insideNow := fence.Contains(curr)
+	if prevInside == nil {
+		if insideNow {
+			return TransitionEnter, true
+		}
+		return TransitionNone, false
+	}
+	switch {
+	case !*prevInside && insideNow:
+		return TransitionEnter, true
+	case *prevInside && !insideNow:
+		return TransitionExit, false
+	default:
+		return TransitionNone, insideNow
+	}
+}
+
 // DetectTransitions evaluates multiple fences for a movement sample.
 func DetectTransitions(fences []Geofence, prev *Point, curr Point) map[string]Transition {
 	out := make(map[string]Transition, len(fences))

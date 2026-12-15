@@ -19,9 +19,10 @@ var (
 	ErrDeviceRevoked     = errors.New("device revoked")
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrInvalidEnrollment = errors.New("invalid enrollment token")
+	ErrDBUnavailable     = errors.New("database unavailable")
 )
 
-// Store persists auth domain state. Implementations: memory and optional Postgres.
+// Store persists auth domain state. Implementations: MemoryStore and PostgresStore.
 type Store interface {
 	GetSetupState(ctx context.Context) (SetupState, error)
 	MarkSetupCompleted(ctx context.Context, at time.Time) error
@@ -34,6 +35,7 @@ type Store interface {
 	SaveCredential(ctx context.Context, cred Credential) error
 	ListCredentials(ctx context.Context, ownerID string) ([]Credential, error)
 	GetCredentialByCredentialID(ctx context.Context, credentialID []byte) (*Credential, error)
+	UpdateCredentialSignCount(ctx context.Context, ownerID string, credentialID []byte, signCount uint32, usedAt time.Time) error
 
 	SaveRecoveryCodes(ctx context.Context, codes []RecoveryCode) error
 	ConsumeRecoveryCode(ctx context.Context, ownerID string, plaintext string) error
@@ -45,6 +47,7 @@ type Store interface {
 	RevokeSession(ctx context.Context, id string) error
 	RotateSession(ctx context.Context, id string, newTokenHash, newRefreshHash []byte, expiresAt time.Time) error
 	SetStepUp(ctx context.Context, sessionID string, expiresAt time.Time) error
+	ClearStepUp(ctx context.Context, sessionID string) error
 
 	SaveCeremony(ctx context.Context, c Ceremony) error
 	TakeCeremony(ctx context.Context, id string) (*Ceremony, error)
@@ -54,4 +57,13 @@ type Store interface {
 	ListDevices(ctx context.Context, ownerID string) ([]Device, error)
 	UpdateDevice(ctx context.Context, d Device) error
 	GetDeviceByEnrollmentTokenHash(ctx context.Context, tokenHash []byte) (*Device, error)
+
+	UpsertConsent(ctx context.Context, c Consent) error
+	GetConsent(ctx context.Context, ownerID, purpose string) (*Consent, error)
+	ListConsents(ctx context.Context, ownerID string) ([]Consent, error)
+	RevokeConsent(ctx context.Context, ownerID, purpose string) error
+	IsConsentGranted(ctx context.Context, ownerID, purpose string) (bool, error)
+
+	AppendAuditEvent(ctx context.Context, evt AuditEvent) (*AuditEvent, error)
+	ListAuditEvents(ctx context.Context, ownerID string, limit int) ([]AuditEvent, bool, error)
 }

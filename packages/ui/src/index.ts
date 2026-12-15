@@ -74,3 +74,12 @@ export type { ViewState, StateViewProps } from './states/StateView';
 
 export { StateSwitcher } from './states/StateSwitcher';
 export type { StateSwitcherProps } from './states/StateSwitcher';
+
+export { SkipLink } from './components/SkipLink';
+export type { SkipLinkProps } from './components/SkipLink';
+
+export {
+  useDocumentTitle,
+  sanitizeDocumentTitle,
+  formatDocumentTitle,
+} from './hooks/useDocumentTitle';

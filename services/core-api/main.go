@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"errors"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,14 +12,20 @@ import (
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
+	"github.com/abdullahbabuofficial/GEO/internal/observability"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/handlers"
 )
 
 func main() {
+	logger := observability.NewLogger("core-api")
+	observability.ConfigureTracing(logger, "core-api")
+
 	ctx := context.Background()
+	dbConfigured := strings.TrimSpace(os.Getenv("DATABASE_URL")) != ""
 	store, pool, err := auth.OpenStore(ctx)
 	if err != nil {
-		log.Fatalf("store: %v", err)
+		logger.Error("failed to initialize auth store", "error", err)
+		os.Exit(1)
 	}
 	if pool != nil {
 		defer pool.Close()
@@ -38,7 +44,7 @@ func main() {
 
 	// Production: refuse empty bootstrap token so insecure open setup cannot linger.
 	if isProduction() && strings.TrimSpace(authSvc.BootstrapToken) == "" {
-		log.Printf("GEO_ENV=production: bootstrap token unset (setup disabled until token configured)")
+		logger.Warn("GEO_ENV=production: bootstrap token unset; setup disabled until configured")
 	}
 
 	ttlSec, _ := strconv.Atoi(os.Getenv("LIVE_LOCATION_TTL_SECONDS"))
@@ -50,21 +56,27 @@ func main() {
 	if rdb != nil {
 		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		if err := rdb.Ping(pingCtx).Err(); err != nil {
-			log.Printf("redis unavailable at startup (live locations will return empty): %v", err)
+			logger.Warn("redis unavailable at startup; live locations will return empty", "error", err)
 		}
 		cancel()
 	} else {
-		log.Printf("REDIS_URL unset — live locations return empty lists")
+		logger.Info("REDIS_URL unset; live locations will return empty lists")
 	}
 
+	metrics := observability.NewMetrics("core-api")
 	api := &handlers.API{
-		Auth:      authSvc,
-		Store:     store,
-		DB:        pool,
-		Redis:     rdb,
-		Resources: handlers.NewResourceStore(),
-		LiveTTL:   time.Duration(ttlSec) * time.Second,
+		Auth:         authSvc,
+		Store:        store,
+		DB:           pool,
+		Redis:        rdb,
+		Resources:    handlers.NewResourceStore(),
+		Metrics:      metrics,
+		LiveTTL:      time.Duration(ttlSec) * time.Second,
+		HealthProbes: handlers.HealthProbeConfigFromEnv(),
 		Ready: func() error {
+			if dbConfigured && pool == nil {
+				return errors.New("database pool unavailable")
+			}
 			if pool == nil {
 				return nil
 			}
@@ -86,9 +98,10 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("core-api listening on %s", addr)
+		logger.Info("core-api listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %v", err)
+			logger.Error("http server error", "error", err)
+			os.Exit(1)
 		}
 	}()
 

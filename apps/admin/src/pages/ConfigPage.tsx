@@ -1,13 +1,14 @@
+import { SamplePreviewBanner } from '../components/SamplePreviewBanner';
 import { AdminDemoPage } from './AdminDemoPage';
 
 export function ConfigPage() {
   return (
     <AdminDemoPage
       title="Config"
-      description="Scaffold sample of non-secret flags — not a live config dump."
+      description="Preview of non-secret runtime policy settings."
     >
-      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
-      <pre className="overflow-x-auto rounded-geo border border-border bg-bg p-4 font-mono text-xs text-text-muted">
+      <SamplePreviewBanner detail="Settings below are static preview examples, not live runtime configuration." />
+      <pre className="overflow-x-auto rounded-geo border border-border bg-surface p-4 font-mono text-xs text-text-muted">
         {`GEO_ENV=development
 LIVE_LOCATION_TTL_SECONDS=90
 CAMARA_MODE=simulator

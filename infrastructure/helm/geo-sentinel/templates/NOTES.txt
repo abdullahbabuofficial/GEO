@@ -9,5 +9,13 @@ Dependencies (not bundled by default — see Chart.yaml notes):
   - PostgreSQL + PostGIS (and optional TimescaleDB)
   - Redis without AOF/RDB for live location TTL
 
-Apply migrations before first traffic:
-  go run ./scripts/migrate.go up
+Required secrets:
+  - {{ .Values.postgresql.existingSecret }} (keys: {{ .Values.postgresql.databaseUrlSecretKey | default "database-url" }}, {{ .Values.postgresql.migrateDatabaseUrlSecretKey | default "migrate-database-url" }})
+  - {{ .Values.redis.existingSecret }} (key: {{ .Values.redis.redisUrlSecretKey | default "redis-url" }})
+
+Migrations:
+  {{- if .Values.migrations.enabled }}
+  Executed automatically via Helm pre-install/pre-upgrade Job hook (`migrate up`).
+  {{- else }}
+  Run manually before first traffic: go run ./scripts/migrate.go up
+  {{- end }}

@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   deriveViewState,
+  extractConsentPurpose,
   isApiClientError,
+  isConsentDenied,
+  isServiceUnavailable,
   type ConsentPurpose,
 } from '@geo/api-client';
 import { Switch, useToast } from '@geo/ui';
@@ -29,6 +33,22 @@ const PRIVACY_CONSENTS: { purpose: ConsentPurpose; label: string; hint: string }
 export function PrivacyPage() {
   const toast = useToast();
   const qc = useQueryClient();
+  const [deniedPurposeNotice, setDeniedPurposeNotice] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
   const consentsQ = useQuery({
     queryKey: ['consents'],
     queryFn: () => api.consents.list(),
@@ -41,20 +61,51 @@ export function PrivacyPage() {
   const upsertM = useMutation({
     mutationFn: (input: { purpose: ConsentPurpose; granted: boolean }) =>
       api.consents.upsert({ purpose: input.purpose, granted: input.granted, version: '1' }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
+      setDeniedPurposeNotice(null);
       void qc.invalidateQueries({ queryKey: ['consents'] });
-      toast.push({ title: 'Consent updated', tone: 'success' });
-    },
-    onError: (err) => {
+      void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
       toast.push({
-        title: 'Update failed',
-        description: isApiClientError(err) ? err.message : 'Could not update consent.',
+        title: vars.granted ? 'Consent enabled' : 'Consent removed',
+        description: vars.granted
+          ? `${vars.purpose} is now enabled.`
+          : `${vars.purpose} is now disabled.`,
+        tone: 'success',
+      });
+    },
+    onError: (err, vars) => {
+      if (isConsentDenied(err)) {
+        const purpose = extractConsentPurpose(err) ?? vars.purpose;
+        setDeniedPurposeNotice(purpose);
+        void qc.invalidateQueries({ queryKey: ['consents'] });
+        toast.push({
+          title: 'Consent removed',
+          description: `${purpose} remains disabled.`,
+          tone: 'default',
+        });
+        return;
+      }
+      toast.push({
+        title: isServiceUnavailable(err) ? 'Service unavailable' : 'Update failed',
+        description: isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not update consent.',
         tone: 'critical',
       });
     },
   });
 
-  const derivedState = deriveViewState([consentsQ], false);
+  const queryConsentDenied = consentsQ.isError && isConsentDenied(consentsQ.error);
+  const consentsQueryForState = queryConsentDenied
+    ? { ...consentsQ, isError: false, isSuccess: true }
+    : consentsQ;
+  const activeDeniedPurpose =
+    deniedPurposeNotice ??
+    (queryConsentDenied ? (extractConsentPurpose(consentsQ.error) ?? 'live_tracking') : null);
+
+  const derivedState = deriveViewState([consentsQueryForState], false);
 
   return (
     <DemoPage
@@ -78,6 +129,23 @@ export function PrivacyPage() {
         </p>
       </div>
 
+      {activeDeniedPurpose ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-text"
+        >
+          Consent for <span className="font-mono text-warning">{activeDeniedPurpose}</span> is
+          disabled. Toggle the switch below to grant it again.
+        </div>
+      ) : null}
+
+      {!isOnline ? (
+        <p role="status" aria-live="polite" className="mt-3 text-xs text-warning">
+          You are offline. Reconnect to change consent settings.
+        </p>
+      ) : null}
+
       <section className="mt-4 space-y-3 rounded-geo border border-border bg-surface p-4">
         <h2 className="text-sm font-semibold text-text">Purpose consents</h2>
         {PRIVACY_CONSENTS.map(({ purpose, label, hint }) => {
@@ -90,7 +158,7 @@ export function PrivacyPage() {
               </div>
               <Switch
                 checked={granted}
-                disabled={upsertM.isPending}
+                disabled={upsertM.isPending || !isOnline}
                 aria-label={label}
                 onCheckedChange={(next) => upsertM.mutate({ purpose, granted: next })}
               />

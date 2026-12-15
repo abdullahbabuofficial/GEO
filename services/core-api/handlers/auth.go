@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
@@ -64,10 +68,8 @@ func (a *API) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		ThemePreference *string        `json:"theme_preference"`
 		Settings        map[string]any `json:"settings"`
 	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": map[string]any{"code": "validation_error", "message": "invalid json"},
-		})
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid json")
 		return
 	}
 	if body.DisplayName != nil {
@@ -137,22 +139,73 @@ func (a *API) ListCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"credentials": out})
 }
 
-// Setup handles POST /api/v1/auth/setup.
-func (a *API) Setup(w http.ResponseWriter, r *http.Request) {
-	var req auth.SetupRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+type setupOptionsBody struct {
+	BootstrapToken    string `json:"bootstrap_token"`
+	BootstrapTokenAlt string `json:"bootstrapToken"`
+	DisplayName       string `json:"display_name"`
+	DisplayNameAlt    string `json:"displayName"`
+}
+
+// SetupOptions handles POST /api/v1/auth/setup/options to start a WebAuthn bootstrap ceremony.
+func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
+	var body setupOptionsBody
+	if err := decodeOptionalJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
 	}
-	// Also accept token from header for bootstrap tooling.
-	if req.BootstrapToken == "" {
-		req.BootstrapToken = r.Header.Get("X-GEO-Bootstrap-Token")
+	token := body.BootstrapToken
+	if token == "" {
+		token = body.BootstrapTokenAlt
+	}
+	if token == "" {
+		token = r.Header.Get("X-GEO-Bootstrap-Token")
+	}
+	displayName := body.DisplayName
+	if displayName == "" {
+		displayName = body.DisplayNameAlt
+	}
+	opts, err := a.Auth.BeginBootstrap(r.Context(), token, displayName)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, opts)
+}
+
+type setupFinishBody struct {
+	BootstrapToken    string          `json:"bootstrap_token"`
+	BootstrapTokenAlt string          `json:"bootstrapToken"`
+	CeremonyID        string          `json:"ceremony_id"`
+	CeremonyIDAlt     string          `json:"ceremonyId"`
+	DisplayName       string          `json:"display_name"`
+	DisplayNameAlt    string          `json:"displayName"`
+	Attestation       json.RawMessage `json:"attestation"`
+	FriendlyName      string          `json:"friendly_name"`
+	FriendlyNameAlt   string          `json:"friendlyName"`
+}
+
+// Setup handles POST /api/v1/auth/setup.
+func (a *API) Setup(w http.ResponseWriter, r *http.Request) {
+	var body setupFinishBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid_json")
+		return
+	}
+	req := auth.SetupRequest{
+		BootstrapToken: firstNonEmpty(body.BootstrapToken, body.BootstrapTokenAlt, r.Header.Get("X-GEO-Bootstrap-Token")),
+		CeremonyID:     firstNonEmpty(body.CeremonyID, body.CeremonyIDAlt),
+		DisplayName:    firstNonEmpty(body.DisplayName, body.DisplayNameAlt),
+		Attestation:    body.Attestation,
+		FriendlyName:   firstNonEmpty(body.FriendlyName, body.FriendlyNameAlt),
 	}
 	res, err := a.Auth.Bootstrap(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	a.appendAudit(r.Context(), res.OwnerID, "owner", "owner.bootstrap", "owner", res.OwnerID, map[string]any{
+		"session_id": res.SessionID,
+	})
 	middleware.SetSessionCookie(w, a.Auth.CookieName, res.SessionToken, res.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ownerId":       res.OwnerID,
@@ -177,6 +230,14 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, opts)
 }
 
+type registerFinishBody struct {
+	CeremonyID      string          `json:"ceremonyId"`
+	CeremonyIDAlt   string          `json:"ceremony_id"`
+	Attestation     json.RawMessage `json:"attestation"`
+	FriendlyName    string          `json:"friendlyName"`
+	FriendlyNameAlt string          `json:"friendly_name"`
+}
+
 // RegisterFinish handles WebAuthn registration finish.
 func (a *API) RegisterFinish(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
@@ -184,16 +245,24 @@ func (a *API) RegisterFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	var req auth.FinishRegistrationRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	var body registerFinishBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
+	}
+	req := auth.FinishRegistrationRequest{
+		CeremonyID:   firstNonEmpty(body.CeremonyID, body.CeremonyIDAlt),
+		Attestation:  body.Attestation,
+		FriendlyName: firstNonEmpty(body.FriendlyName, body.FriendlyNameAlt),
 	}
 	cred, err := a.Auth.FinishRegistration(r.Context(), sess.OwnerID, req)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.credential_added", "credential", cred.ID, map[string]any{
+		"friendly_name": cred.FriendlyName,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":           cred.ID,
 		"friendlyName": cred.FriendlyName,
@@ -201,14 +270,19 @@ func (a *API) RegisterFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 type loginOptionsReq struct {
-	StepUp bool `json:"step_up"`
+	StepUp    bool `json:"step_up"`
+	StepUpAlt bool `json:"stepUp"`
 }
 
 // LoginOptions starts WebAuthn login (ARCHITECTURE path).
 func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 	var req loginOptionsReq
-	_ = decodeJSON(r, &req)
-	opts, err := a.Auth.BeginLogin(r.Context(), req.StepUp)
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeBodyError(w, err, "invalid_json")
+		return
+	}
+	stepUp := req.StepUp || req.StepUpAlt
+	opts, err := a.Auth.BeginLogin(r.Context(), stepUp)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -216,16 +290,49 @@ func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, opts)
 }
 
-// LoginVerify finishes WebAuthn login.
+type loginVerifyBody struct {
+	CeremonyID      string          `json:"ceremonyId"`
+	CeremonyIDAlt   string          `json:"ceremony_id"`
+	Assertion       json.RawMessage `json:"assertion"`
+	CredentialID    string          `json:"credentialId"`
+	CredentialIDAlt string          `json:"credential_id"`
+	SessionID       string          `json:"sessionId"`
+	SessionIDAlt    string          `json:"session_id"`
+}
+
+// LoginVerify finishes WebAuthn login or admin step-up.
 func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
-	var req auth.FinishLoginRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	var body loginVerifyBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
 	}
-	if sess := middleware.SessionFrom(r.Context()); sess != nil && req.SessionID == "" {
-		req.SessionID = sess.ID
+	req := auth.FinishLoginRequest{
+		CeremonyID:   firstNonEmpty(body.CeremonyID, body.CeremonyIDAlt),
+		Assertion:    body.Assertion,
+		CredentialID: firstNonEmpty(body.CredentialID, body.CredentialIDAlt),
+		SessionID:    firstNonEmpty(body.SessionID, body.SessionIDAlt),
 	}
+
+	// Bind step-up strictly to the active cookie session.
+	cookieSess := middleware.SessionFrom(r.Context())
+	if cookieSess != nil {
+		if req.SessionID != "" && req.SessionID != cookieSess.ID {
+			writeError(w, auth.ErrUnauthorized)
+			return
+		}
+		req.SessionID = cookieSess.ID
+	} else {
+		// Prevent elevating an arbitrary session ID without holding its cookie.
+		req.SessionID = ""
+	}
+
+	// Missing assertion with no ceremony must fail closed with 401.
+	if req.CeremonyID == "" && len(bytes.TrimSpace(req.Assertion)) == 0 {
+		writeError(w, auth.ErrUnauthorized)
+		return
+	}
+
 	res, err := a.Auth.FinishLogin(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
@@ -234,6 +341,25 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 	if res.SessionToken != "" {
 		middleware.SetSessionCookie(w, a.Auth.CookieName, res.SessionToken, res.ExpiresAt)
 	}
+
+	ownerID := ""
+	if cookieSess != nil {
+		ownerID = cookieSess.OwnerID
+	} else if a.Store != nil {
+		if s, err := a.Store.GetSessionByID(r.Context(), res.SessionID); err == nil {
+			ownerID = s.OwnerID
+		} else if o, err := a.Store.GetOwner(r.Context()); err == nil {
+			ownerID = o.ID
+		}
+	}
+	action := "auth.login"
+	if res.StepUp {
+		action = "auth.step_up"
+	}
+	a.appendAudit(r.Context(), ownerID, "owner", action, "session", res.SessionID, map[string]any{
+		"step_up": res.StepUp,
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessionId": res.SessionID,
 		"expiresAt": res.ExpiresAt,
@@ -265,18 +391,66 @@ type recoveryReq struct {
 	Code string `json:"code"`
 }
 
-// Recovery consumes a hashed recovery code.
+// Recovery consumes a hashed recovery code with sliding-window brute-force throttling.
 func (a *API) Recovery(w http.ResponseWriter, r *http.Request) {
+	limiter := a.recoveryLimiter()
+	keys := []string{"ip:" + middleware.ClientIP(r)}
+	if sess := middleware.SessionFrom(r.Context()); sess != nil {
+		keys = append(keys, "sess:"+sess.ID)
+	}
+	for _, k := range keys {
+		if ok, retryAfter := limiter.Check(k); !ok {
+			secs := int(retryAfter.Seconds())
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": map[string]any{
+					"code":    "rate_limited",
+					"message": "too_many_recovery_attempts",
+				},
+			})
+			return
+		}
+	}
+
 	var req recoveryReq
-	if err := decodeJSON(r, &req); err != nil || req.Code == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
 	}
+	if req.Code == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": "code required"},
+		})
+		return
+	}
+
 	res, err := a.Auth.ConsumeRecovery(r.Context(), req.Code)
 	if err != nil {
+		if errors.Is(err, auth.ErrInvalidRecovery) {
+			for _, k := range keys {
+				limiter.RecordFailure(k)
+			}
+		}
 		writeError(w, err)
 		return
 	}
+
+	for _, k := range keys {
+		limiter.Reset(k)
+	}
+	ownerID := ""
+	if a.Store != nil {
+		if s, err := a.Store.GetSessionByID(r.Context(), res.SessionID); err == nil {
+			ownerID = s.OwnerID
+		} else if o, err := a.Store.GetOwner(r.Context()); err == nil {
+			ownerID = o.ID
+		}
+	}
+	a.appendAudit(r.Context(), ownerID, "owner", "auth.recovery", "session", res.SessionID, nil)
+
 	middleware.SetSessionCookie(w, a.Auth.CookieName, res.SessionToken, res.ExpiresAt)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessionId": res.SessionID,
@@ -289,7 +463,35 @@ func (a *API) Recovery(w http.ResponseWriter, r *http.Request) {
 func (a *API) Logout(w http.ResponseWriter, r *http.Request) {
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
 		_ = a.Store.RevokeSession(r.Context(), sess.ID)
+		a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.logout", "session", sess.ID, nil)
 	}
 	middleware.ClearSessionCookie(w, a.Auth.CookieName)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
+}
+
+// ClearStepUp clears admin step-up elevation on the current session while keeping the owner session active.
+func (a *API) ClearStepUp(w http.ResponseWriter, r *http.Request) {
+	sess, err := requireSession(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := a.Store.ClearStepUp(r.Context(), sess.ID); err != nil {
+		writeError(w, err)
+		return
+	}
+	a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.step_up_cleared", "session", sess.ID, nil)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"step_up_active": false,
+	})
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

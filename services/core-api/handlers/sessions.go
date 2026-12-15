@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -10,7 +11,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// TrackingSession is an in-memory live/trip session stub (not browser auth session).
+const recordingKeyTTL = 24 * time.Hour
+
+// TrackingSession represents an active live/trip session for an owned device.
 type TrackingSession struct {
 	DeviceID  string    `json:"device_id"`
 	OwnerID   string    `json:"owner_id,omitempty"`
@@ -73,7 +76,7 @@ func (a *API) RevokeAuthSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
-// RotateSession rotates refresh/session token conceptually.
+// RotateSession rotates refresh/session token.
 func (a *API) RotateSession(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -89,7 +92,7 @@ func (a *API) RotateSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"expiresAt": exp})
 }
 
-// StartTrackingSession starts a live/recording session stub.
+// StartTrackingSession starts a live/recording session after enforcing explicit owner consent.
 func (a *API) StartTrackingSession(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -97,14 +100,48 @@ func (a *API) StartTrackingSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req startSessionReq
-	if err := decodeJSON(r, &req); err != nil || req.DeviceID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
 	}
+	if req.DeviceID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": "device_id required"},
+		})
+		return
+	}
+
+	liveGranted, err := a.Store.IsConsentGranted(r.Context(), sess.OwnerID, "live_tracking")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !liveGranted {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": map[string]any{"code": "consent_denied", "message": "live_tracking consent required"},
+		})
+		return
+	}
+
+	if req.Recording {
+		recGranted, err := a.Store.IsConsentGranted(r.Context(), sess.OwnerID, "trip_recording")
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !recGranted {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": map[string]any{"code": "consent_denied", "message": "trip_recording consent required"},
+			})
+			return
+		}
+	}
+
 	if _, err := a.Auth.GetDevice(r.Context(), sess.OwnerID, req.DeviceID); err != nil {
 		writeError(w, err)
 		return
 	}
+
 	now := time.Now().UTC()
 	ts := TrackingSession{
 		DeviceID:  req.DeviceID,
@@ -117,6 +154,13 @@ func (a *API) StartTrackingSession(w http.ResponseWriter, r *http.Request) {
 	if req.Recording {
 		tripID := uuid.NewString()
 		ts.TripID = tripID
+		if err := a.createTripDB(r.Context(), tripID, sess.OwnerID, req.DeviceID, now); err != nil {
+			writeError(w, err)
+			return
+		}
+		if a.Redis != nil {
+			_ = a.Redis.Set(r.Context(), recordingKeyPrefix+req.DeviceID, tripID, recordingKeyTTL).Err()
+		}
 		a.resources().PutTrip(Trip{
 			ID:             tripID,
 			OwnerID:        sess.OwnerID,
@@ -142,31 +186,47 @@ func (a *API) PauseTrackingSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req deviceSessionReq
-	if err := decodeJSON(r, &req); err != nil || req.DeviceID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeBodyError(w, err, "invalid_json")
+		return
+	}
+	if req.DeviceID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": "device_id required"},
+		})
 		return
 	}
 	trackMu.Lock()
-	defer trackMu.Unlock()
 	ts, ok := trackSess[req.DeviceID]
 	if !ok || ts.OwnerID != sess.OwnerID {
+		trackMu.Unlock()
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
+	tripID := ts.TripID
 	ts.Status = "paused"
 	ts.Recording = false
 	ts.Live = true
-	if ts.TripID != "" {
-		if trip, ok := a.resources().GetTrip(sess.OwnerID, ts.TripID); ok {
+	if tripID != "" {
+		if trip, ok := a.resources().GetTrip(sess.OwnerID, tripID); ok {
 			trip.Status = "paused"
 			a.resources().PutTrip(trip)
 		}
 	}
 	trackSess[req.DeviceID] = ts
+	trackMu.Unlock()
+
+	a.clearRecordingDeviceState(r.Context(), req.DeviceID)
+	if tripID != "" {
+		if err := a.pauseTripDB(r.Context(), sess.OwnerID, tripID); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, ts)
 }
 
-// StopTrackingSession stops a tracking session by device id in body.
+// StopTrackingSession stops a tracking session, clears Redis live/recording keys, and completes the trip in Postgres.
 func (a *API) StopTrackingSession(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -174,28 +234,154 @@ func (a *API) StopTrackingSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req deviceSessionReq
-	if err := decodeJSON(r, &req); err != nil || req.DeviceID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeBodyError(w, err, "invalid_json")
+		return
+	}
+	if req.DeviceID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{"code": "validation_error", "message": "device_id required"},
+		})
 		return
 	}
 	trackMu.Lock()
-	defer trackMu.Unlock()
 	ts, ok := trackSess[req.DeviceID]
 	if !ok || ts.OwnerID != sess.OwnerID {
+		trackMu.Unlock()
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
 	now := time.Now().UTC()
+	tripID := ts.TripID
 	ts.Status = "stopped"
 	ts.Recording = false
 	ts.Live = false
-	if ts.TripID != "" {
-		if trip, ok := a.resources().GetTrip(sess.OwnerID, ts.TripID); ok {
+	if tripID != "" {
+		if trip, ok := a.resources().GetTrip(sess.OwnerID, tripID); ok {
 			trip.Status = "stopped"
 			trip.EndedAt = &now
 			a.resources().PutTrip(trip)
 		}
 	}
 	trackSess[req.DeviceID] = ts
+	trackMu.Unlock()
+
+	a.clearRecordingDeviceState(r.Context(), req.DeviceID)
+	a.clearLiveDeviceState(r.Context(), req.DeviceID)
+	if tripID != "" {
+		if err := a.completeTripDB(r.Context(), sess.OwnerID, tripID, now); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, ts)
+}
+
+func (a *API) createTripDB(ctx context.Context, tripID, ownerID, deviceID string, startedAt time.Time) error {
+	if a.DB == nil {
+		return nil
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO trips (id, owner_id, device_id, status, started_at, point_count, metadata, created_at)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, 'recording'::trip_status, $4, 0, '{}'::jsonb, $5)
+	`, tripID, ownerID, deviceID, startedAt, startedAt); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (a *API) pauseTripDB(ctx context.Context, ownerID, tripID string) error {
+	if a.DB == nil {
+		return nil
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE trips
+		SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{paused}', 'true'::jsonb, true)
+		WHERE id = $1::uuid AND owner_id = $2::uuid AND status = 'recording'::trip_status
+	`, tripID, ownerID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (a *API) completeTripDB(ctx context.Context, ownerID, tripID string, endedAt time.Time) error {
+	if a.DB == nil {
+		return nil
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE trips
+		SET status = 'completed'::trip_status, ended_at = COALESCE(ended_at, $3)
+		WHERE id = $1::uuid AND owner_id = $2::uuid
+	`, tripID, ownerID, endedAt); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (a *API) completeDeviceRecordingTripsDB(ctx context.Context, ownerID, deviceID string, endedAt time.Time) error {
+	if a.DB == nil {
+		return nil
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE trips
+		SET status = 'completed'::trip_status, ended_at = COALESCE(ended_at, $3)
+		WHERE owner_id = $1::uuid AND device_id = $2::uuid AND status = 'recording'::trip_status
+	`, ownerID, deviceID, endedAt); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (a *API) completeOwnerRecordingTripsDB(ctx context.Context, ownerID string, endedAt time.Time) error {
+	if a.DB == nil {
+		return nil
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_owner_id', $1, true)`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE trips
+		SET status = 'completed'::trip_status, ended_at = COALESCE(ended_at, $2)
+		WHERE owner_id = $1::uuid AND status = 'recording'::trip_status
+	`, ownerID, endedAt); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

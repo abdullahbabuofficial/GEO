@@ -4,15 +4,17 @@
  * Prefer credentials: 'include' for cookie sessions.
  */
 
-import type { DeviceEnrollConfirmRequest, DeviceEnrollStartResponse } from './enroll';
-
-export {
-  enrollmentConfirmBody,
-  mapEnrollmentStart,
-  type DeviceEnrollConfirmRequest,
-  type DeviceEnrollStartResponse,
-  type EnrollmentView,
+import type {
+  DeviceEnrollConfirmRequest,
+  DeviceEnrollStartResponse,
 } from './enroll';
+
+export type {
+  DeviceEnrollConfirmRequest,
+  DeviceEnrollStartResponse,
+  EnrollmentView,
+} from './enroll';
+export { enrollmentConfirmBody, mapEnrollmentStart } from './enroll';
 
 export type Platform = 'android' | 'ios' | 'web' | 'simulator';
 export type DeviceStatus = 'pending' | 'active' | 'revoked';
@@ -25,6 +27,7 @@ export type GeofenceTrigger = 'enter' | 'exit';
 export type ApiErrorCode =
   | 'unauthorized'
   | 'forbidden'
+  | 'consent_denied'
   | 'step_up_required'
   | 'validation_error'
   | 'not_found'
@@ -32,6 +35,7 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'idempotency_conflict'
   | 'setup_disabled'
+  | 'service_unavailable'
   | 'upstream_error'
   | 'internal_error'
   | 'http_error'
@@ -76,8 +80,103 @@ export class ApiClientError extends Error {
   }
 }
 
+export { ApiClientError as ApiError };
+
 export function isApiClientError(err: unknown): err is ApiClientError {
   return err instanceof ApiClientError;
+}
+
+function extractBodyErrorCode(err: ApiClientError): string | undefined {
+  const raw = err.body?.error;
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object' && typeof raw.code === 'string') return raw.code;
+  return undefined;
+}
+
+const CONSENT_PURPOSE_RE =
+  /\b(live_tracking|trip_recording|camara_enrichment|notifications_geofence|notifications_trust|notifications_offline|notifications_sim|notifications)\b/;
+
+export function isConsentDenied(err: unknown): boolean {
+  if (!isApiClientError(err)) return false;
+  if (err.code === 'consent_denied') return true;
+  if (err.status !== 403) return false;
+  const bodyCode = extractBodyErrorCode(err);
+  if (bodyCode === 'consent_denied') return true;
+  return /consent_denied/i.test(err.message);
+}
+
+/**
+ * Extract the denied consent purpose from a `consent_denied` error if present,
+ * inspecting `err.details.purpose`, structured error body fields, and message text.
+ */
+export function extractConsentPurpose(err: unknown): ConsentPurpose | string | undefined {
+  if (!isConsentDenied(err) || !isApiClientError(err)) return undefined;
+  const fromDetails = err.details?.purpose;
+  if (typeof fromDetails === 'string' && fromDetails.trim()) {
+    return fromDetails.trim();
+  }
+  const rawErr = err.body?.error;
+  if (rawErr && typeof rawErr === 'object') {
+    const obj = rawErr as Record<string, unknown>;
+    if (typeof obj.purpose === 'string' && obj.purpose.trim()) {
+      return obj.purpose.trim();
+    }
+    const nestedDetails = obj.details as Record<string, unknown> | undefined;
+    if (typeof nestedDetails?.purpose === 'string' && nestedDetails.purpose.trim()) {
+      return nestedDetails.purpose.trim();
+    }
+  }
+  const topPurpose = (err.body as Record<string, unknown> | undefined)?.purpose;
+  if (typeof topPurpose === 'string' && topPurpose.trim()) {
+    return topPurpose.trim();
+  }
+  const match = CONSENT_PURPOSE_RE.exec(err.message);
+  if (match) {
+    return match[1] as ConsentPurpose;
+  }
+  return undefined;
+}
+
+const NETWORK_TYPE_ERROR_RE =
+  /failed to fetch|fetch failed|network|load failed|offline|internet|socket|econnrefused|enotfound|etimedout/i;
+
+/**
+ * Returns true ONLY for offline / transport errors (`ApiClientError` with
+ * `status === 0`, or a network `TypeError`). NEVER returns true for HTTP 503.
+ */
+export function isOfflineError(err: unknown): boolean {
+  if (isApiClientError(err)) {
+    return err.status === 0;
+  }
+  if (err instanceof TypeError) {
+    return NETWORK_TYPE_ERROR_RE.test(err.message);
+  }
+  return false;
+}
+
+/**
+ * Returns true for HTTP 503 or `code === 'service_unavailable'`, NEVER for `status === 0`.
+ */
+export function isServiceUnavailable(err: unknown): boolean {
+  if (!isApiClientError(err)) return false;
+  if (err.status === 0) return false;
+  return err.status === 503 || err.code === 'service_unavailable';
+}
+
+export function isRateLimited(err: unknown): boolean {
+  if (!isApiClientError(err)) return false;
+  return err.status === 429 || err.code === 'rate_limited';
+}
+
+export function isStepUpRequired(err: unknown): boolean {
+  if (!isApiClientError(err)) return false;
+  if (err.code === 'step_up_required') return true;
+  if (err.status !== 403) return false;
+  const bodyCode = extractBodyErrorCode(err);
+  if (bodyCode === 'step_up_required' || (bodyCode && bodyCode.includes('step_up'))) {
+    return true;
+  }
+  return /step_up/i.test(err.message);
 }
 
 export interface AuthMeResponse {
@@ -172,20 +271,197 @@ export function isUnauthorizedError(err: unknown): boolean {
 export function isAuthBarrierError(err: unknown): boolean {
   if (!isApiClientError(err)) return false;
   if (err.status === 401) return true;
-  if (err.status !== 403) return false;
-  if (err.code === 'step_up_required') return true;
-  const raw = err.body?.error;
-  if (typeof raw === 'string' && raw.includes('step_up')) return true;
-  if (raw && typeof raw === 'object' && (raw as { code?: string }).code === 'step_up_required') {
-    return true;
+  return isStepUpRequired(err);
+}
+
+// ---------------------------------------------------------------------------
+// WebAuthn base64url & serialization helpers (UX-1)
+// ---------------------------------------------------------------------------
+
+/** Encode an ArrayBuffer or TypedArray view into unpadded base64url. */
+export function bufferToBase64Url(buf: ArrayBuffer | ArrayBufferView): string {
+  const bytes =
+    buf instanceof ArrayBuffer
+      ? new Uint8Array(buf)
+      : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
   }
-  return /step_up/i.test(err.message);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+/** Decode an unpadded or padded base64url string into an ArrayBuffer. */
+export function base64UrlToBuffer(value: string): ArrayBuffer {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export interface WebAuthnAttestationPayload {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: {
+    clientDataJSON: string;
+    attestationObject: string;
+    transports?: string[];
+  };
+}
+
+export interface WebAuthnAssertionPayload {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: {
+    clientDataJSON: string;
+    authenticatorData: string;
+    signature: string;
+    userHandle: string | null;
+  };
+}
+
+/** Serialize a PublicKeyCredential from `navigator.credentials.create()` for core-api. */
+export function serializeAttestation(cred: PublicKeyCredential): WebAuthnAttestationPayload {
+  const resp = cred.response as AuthenticatorAttestationResponse;
+  const transports =
+    typeof resp.getTransports === 'function' ? resp.getTransports() : undefined;
+  return {
+    id: cred.id,
+    rawId: bufferToBase64Url(cred.rawId),
+    type: 'public-key',
+    response: {
+      clientDataJSON: bufferToBase64Url(resp.clientDataJSON),
+      attestationObject: bufferToBase64Url(resp.attestationObject),
+      ...(transports && transports.length > 0 ? { transports } : {}),
+    },
+  };
+}
+
+/** Serialize a PublicKeyCredential from `navigator.credentials.get()` for core-api. */
+export function serializeAssertion(cred: PublicKeyCredential): WebAuthnAssertionPayload {
+  const resp = cred.response as AuthenticatorAssertionResponse;
+  return {
+    id: cred.id,
+    rawId: bufferToBase64Url(cred.rawId),
+    type: 'public-key',
+    response: {
+      clientDataJSON: bufferToBase64Url(resp.clientDataJSON),
+      authenticatorData: bufferToBase64Url(resp.authenticatorData),
+      signature: bufferToBase64Url(resp.signature),
+      userHandle: resp.userHandle ? bufferToBase64Url(resp.userHandle) : null,
+    },
+  };
+}
+
+export interface WebAuthnCreationOptionsJSON {
+  ceremonyId: string;
+  challenge: string;
+  rp: { id: string; name: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: Array<{ type: 'public-key'; alg: number }>;
+  timeout?: number;
+  attestation?: AttestationConveyancePreference | string;
+  excludeCredentials?: Array<{ type: 'public-key'; id: string; transports?: string[] }>;
+  authenticatorSelection?: AuthenticatorSelectionCriteria;
+}
+
+/**
+ * Convert JSON creation options from core-api into browser-ready
+ * `PublicKeyCredentialCreationOptions` with ArrayBuffer fields decoded.
+ */
+export function prepareCreationOptions(
+  raw: WebAuthnCreationOptionsJSON | Record<string, unknown>,
+): PublicKeyCredentialCreationOptions {
+  const opts = raw as WebAuthnCreationOptionsJSON;
+  const challenge =
+    typeof opts.challenge === 'string'
+      ? base64UrlToBuffer(opts.challenge)
+      : (opts.challenge as unknown as BufferSource);
+  const userId =
+    typeof opts.user?.id === 'string'
+      ? base64UrlToBuffer(opts.user.id)
+      : (opts.user?.id as unknown as BufferSource);
+  const excludeCredentials = Array.isArray(opts.excludeCredentials)
+    ? opts.excludeCredentials.map((cred) => ({
+        type: 'public-key' as const,
+        id: typeof cred.id === 'string' ? base64UrlToBuffer(cred.id) : (cred.id as unknown as BufferSource),
+        ...(cred.transports ? { transports: cred.transports as AuthenticatorTransport[] } : {}),
+      }))
+    : undefined;
+
+  return {
+    challenge,
+    rp: opts.rp,
+    user: {
+      id: userId,
+      name: opts.user.name,
+      displayName: opts.user.displayName,
+    },
+    pubKeyCredParams: opts.pubKeyCredParams,
+    ...(opts.timeout != null ? { timeout: opts.timeout } : {}),
+    ...(opts.attestation
+      ? { attestation: opts.attestation as AttestationConveyancePreference }
+      : {}),
+    ...(excludeCredentials ? { excludeCredentials } : {}),
+    ...(opts.authenticatorSelection
+      ? { authenticatorSelection: opts.authenticatorSelection }
+      : {}),
+  };
+}
+
+/**
+ * Convert JSON request options from core-api into browser-ready
+ * `PublicKeyCredentialRequestOptions` with ArrayBuffer fields decoded.
+ */
+export function prepareRequestOptions(
+  raw: Record<string, unknown>,
+): PublicKeyCredentialRequestOptions {
+  const challengeRaw = raw.challenge;
+  const challenge =
+    typeof challengeRaw === 'string'
+      ? base64UrlToBuffer(challengeRaw)
+      : (challengeRaw as BufferSource);
+
+  const allowRaw = raw.allowCredentials;
+  const allowCredentials = Array.isArray(allowRaw)
+    ? allowRaw.map((item) => {
+        const c = item as { id: string | BufferSource; transports?: string[] };
+        return {
+          type: 'public-key' as const,
+          id: typeof c.id === 'string' ? base64UrlToBuffer(c.id) : c.id,
+          ...(c.transports ? { transports: c.transports as AuthenticatorTransport[] } : {}),
+        };
+      })
+    : undefined;
+
+  return {
+    challenge,
+    ...(typeof raw.timeout === 'number' ? { timeout: raw.timeout } : {}),
+    ...(typeof raw.rpId === 'string' ? { rpId: raw.rpId } : {}),
+    ...(allowCredentials ? { allowCredentials } : {}),
+    ...(typeof raw.userVerification === 'string'
+      ? { userVerification: raw.userVerification as UserVerificationRequirement }
+      : {}),
+  };
+}
+
+export interface AuthSetupOptionsRequest {
+  bootstrapToken: string;
+  displayName: string;
 }
 
 export interface AuthSetupRequest {
-  bootstrap_token: string;
-  display_name: string;
-  attestation: Record<string, unknown>;
+  bootstrapToken: string;
+  ceremonyId: string;
+  displayName: string;
+  friendlyName?: string;
+  attestation: WebAuthnAttestationPayload;
 }
 
 /** Response from POST /auth/setup — includes one-time recovery codes. */
@@ -194,6 +470,17 @@ export interface AuthSetupResponse {
   sessionId: string;
   expiresAt: string;
   recoveryCodes: string[];
+}
+
+export interface AuthRegisterVerifyRequest {
+  ceremonyId: string;
+  attestation: WebAuthnAttestationPayload;
+  friendlyName?: string;
+}
+
+export interface AuthRegisterVerifyResponse {
+  id: string;
+  friendlyName: string;
 }
 
 export interface AuthLoginOptionsRequest {
@@ -213,17 +500,26 @@ export interface AuthLoginOptionsResponse {
 
 export interface AuthLoginVerifyRequest {
   ceremonyId: string;
-  credentialId?: string;
+  assertion: WebAuthnAssertionPayload;
   sessionId?: string;
-  /** Optional WebAuthn assertion payload (scaffold may omit). */
-  assertion?: Record<string, unknown>;
   step_up?: boolean;
   /** @deprecated use ceremonyId */
   session_challenge_id?: string;
 }
 
+export interface AuthLoginVerifyResponse {
+  sessionId: string;
+  expiresAt: string;
+  stepUp: boolean;
+}
+
 export interface AuthRecoveryRequest {
   code: string;
+}
+
+export interface AuthStepUpClearResponse {
+  ok: boolean;
+  step_up_active: boolean;
 }
 
 export interface Device {
@@ -390,6 +686,8 @@ export interface AdminHealthComponent {
     | 'camara-upstream';
   status: 'ok' | 'degraded' | 'down';
   latency_ms?: number;
+  checked_at?: string;
+  simulated?: boolean;
   detail?: string;
 }
 
@@ -399,6 +697,8 @@ export interface AdminHealth {
   components: AdminHealthComponent[];
   version?: string;
 }
+
+export type AdminHealthResponse = AdminHealth;
 
 export interface AdminCarriers {
   mode: 'simulator' | 'provider';
@@ -436,21 +736,32 @@ export interface AdminCamaraEvent {
   mode?: 'simulator' | 'provider';
 }
 
+export type AdminAuditChainStatus =
+  | 'verified'
+  | 'empty'
+  | 'integrity_failed'
+  | 'ok'
+  | 'broken'
+  | 'unverified';
+
 export interface AdminAuditEvent {
-  id: number;
-  at: string;
+  id: number | string;
+  at?: string;
+  created_at?: string;
   actor: string;
   action: string;
   resource_type?: string;
   resource_id?: string;
   prev_hash?: string;
-  row_hash: string;
+  hash?: string;
+  row_hash?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface AdminAuditPage {
   events: AdminAuditEvent[];
   next_cursor?: string;
-  chain_status: 'ok' | 'broken' | 'unverified';
+  chain_status: AdminAuditChainStatus;
 }
 
 export interface BackupObject {
@@ -471,19 +782,122 @@ export interface AdminConfig {
   secrets_configured?: Record<string, boolean>;
 }
 
+// ---------------------------------------------------------------------------
+// Live WebSocket & Dual-Shape Telemetry Types (UX-3, UX-4, UX-10)
+// ---------------------------------------------------------------------------
+
+export interface LiveHelloEvent {
+  type: 'live.hello';
+  server_time: string;
+  ttl_seconds: number;
+  owner_id?: string;
+}
+
+export interface LiveUpdateEvent {
+  type: 'live.update';
+  device_id: string;
+  event?: 'upsert' | 'clear' | 'stale';
+  server_time?: string;
+  expires_at?: string;
+  latitude?: number;
+  longitude?: number;
+  /** Legacy alias for latitude. */
+  lat?: number;
+  /** Legacy alias for longitude. */
+  lon?: number;
+  accuracy_m?: number;
+  speed_mps?: number;
+  heading_deg?: number;
+  altitude_m?: number;
+  recorded_at?: string;
+  observed_at?: string;
+  updated_at?: string;
+  stale?: boolean;
+  mocked?: boolean;
+}
+
+export interface AlertEvent {
+  type: 'alert.event';
+  alert_id: string;
+  kind: AlertKind | string;
+  device_id?: string;
+  geofence_id?: string;
+  geofence_name?: string;
+  severity: AlertSeverity | string;
+  title?: string;
+  server_time?: string;
+  created_at?: string;
+}
+
+export type LiveSocketEvent = LiveHelloEvent | LiveUpdateEvent | AlertEvent;
+
+export interface TelemetryAck {
+  type?: 'telemetry.ack' | 'telemetry.error';
+  kind?: 'live' | 'trip';
+  device_id?: string;
+  seq?: number;
+  server_time?: string;
+  trip_id?: string;
+  idempotency_key?: string;
+  /** @deprecated Legacy field during UX-3 transition. */
+  ok?: boolean;
+  /** @deprecated Legacy field during UX-3 transition. */
+  mode?: 'volatile' | 'durable' | 'cleared';
+  /** @deprecated Legacy field during UX-3 transition. */
+  message?: string;
+  /** @deprecated Legacy field during UX-3 transition. */
+  error?: string;
+  /** Canonical error code on `telemetry.error` frames. */
+  code?: string;
+}
+
+export interface ParsedTelemetryAck {
+  accepted: boolean;
+  kind: 'live' | 'trip' | 'cleared' | 'error';
+  durable: boolean;
+  cleared: boolean;
+  consentDenied: boolean;
+  errorCode?: string;
+  message?: string;
+  deviceId?: string;
+  tripId?: string;
+  seq?: number;
+  serverTime?: string;
+  raw: TelemetryAck;
+}
+
 export type ApiClientOptions = {
   /** Base URL prefix; default '' (same-origin / Vite proxy). */
   baseUrl?: string;
   /** Override fetch (tests). */
   fetch?: typeof fetch;
-  /** Provide CSRF token; default reads `geo_csrf` cookie. */
+  /** Provide CSRF token; default reads `__Host-geo_csrf` then falls back to `geo_csrf`. */
   getCsrfToken?: () => string | undefined;
 };
 
 function readCookie(name: string): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
-  return match ? decodeURIComponent(match[1]) : undefined;
+  if (typeof document === 'undefined' || !document.cookie) return undefined;
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(';');
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      const raw = trimmed.slice(prefix.length);
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(raw);
+      } catch {
+        decoded = raw;
+      }
+      if (decoded.trim().length > 0) return decoded;
+    }
+  }
+  return undefined;
+}
+
+/** Read CSRF double-submit cookie, preferring `__Host-geo_csrf` (HTTPS prod) over `geo_csrf`. */
+export function readCsrfCookie(): string | undefined {
+  return readCookie('__Host-geo_csrf') ?? readCookie('geo_csrf');
 }
 
 function newIdempotencyKey(): string {
@@ -504,6 +918,32 @@ function normalizeList<T>(
   return [];
 }
 
+function normalizeCreationOptions(raw: Record<string, unknown>): WebAuthnCreationOptionsJSON {
+  const wrapped =
+    raw.options && typeof raw.options === 'object'
+      ? (raw.options as Record<string, unknown>)
+      : null;
+  const base = wrapped ?? raw;
+  const ceremonyId = String(
+    raw.ceremonyId ??
+      raw.ceremony_id ??
+      raw.session_challenge_id ??
+      base.ceremonyId ??
+      base.ceremony_id ??
+      '',
+  );
+  return {
+    ...(base as unknown as WebAuthnCreationOptionsJSON),
+    ceremonyId,
+  };
+}
+
+function isMutatingMethod(method?: string): boolean {
+  if (!method) return false;
+  const upper = method.toUpperCase();
+  return upper !== 'GET' && upper !== 'HEAD' && upper !== 'OPTIONS';
+}
+
 type RequestOpts = RequestInit & {
   /** Skip JSON Content-Type (e.g. empty body). */
   json?: unknown;
@@ -516,30 +956,33 @@ type RequestOpts = RequestInit & {
 export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = options.baseUrl ?? '';
   const doFetch = options.fetch ?? fetch;
-  const getCsrf = options.getCsrfToken ?? (() => readCookie('geo_csrf'));
+  const getCsrf = options.getCsrfToken ?? readCsrfCookie;
 
   async function request<T>(path: string, init: RequestOpts = {}): Promise<T> {
-    const headers = new Headers(init.headers);
-    if (init.json !== undefined) {
+    const { json, idempotent, csrf, ...fetchInit } = init;
+    const headers = new Headers(fetchInit.headers);
+    if (json !== undefined) {
       headers.set('Content-Type', 'application/json');
-    } else if (init.body && !headers.has('Content-Type')) {
+    } else if (fetchInit.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
-    if (init.idempotent) {
+    if (idempotent) {
       headers.set('Idempotency-Key', headers.get('Idempotency-Key') ?? newIdempotencyKey());
     }
-    if (init.csrf) {
-      const token = getCsrf();
-      if (token) headers.set('X-CSRF-Token', token);
+    if (csrf || isMutatingMethod(fetchInit.method)) {
+      const token = getCsrf()?.trim();
+      if (token && !headers.has('X-CSRF-Token')) {
+        headers.set('X-CSRF-Token', token);
+      }
     }
 
     let res: Response;
     try {
       res = await doFetch(`${baseUrl}${path}`, {
         credentials: 'include',
-        ...init,
+        ...fetchInit,
         headers,
-        body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+        body: json !== undefined ? JSON.stringify(json) : fetchInit.body,
       });
     } catch (err) {
       throw new ApiClientError(0, 'network_error', err instanceof Error ? err.message : 'Network error');
@@ -547,7 +990,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     if (!res.ok) {
       let body: ApiErrorBody | undefined;
-      let code: ApiErrorCode | string = 'http_error';
+      let code: ApiErrorCode | string =
+        res.status === 503
+          ? 'service_unavailable'
+          : res.status === 429
+            ? 'rate_limited'
+            : res.status === 401
+              ? 'unauthorized'
+              : 'http_error';
       let message = res.statusText || `HTTP ${res.status}`;
       let details: Record<string, unknown> | undefined;
       let requestId: string | undefined;
@@ -577,10 +1027,34 @@ export function createApiClient(options: ApiClientOptions = {}) {
   return {
     auth: {
       me: () => request<AuthMeResult>('/api/v1/auth/me'),
+      setupOptions: async (body: AuthSetupOptionsRequest): Promise<WebAuthnCreationOptionsJSON> => {
+        const raw = await request<Record<string, unknown>>('/api/v1/auth/setup/options', {
+          method: 'POST',
+          headers: body.bootstrapToken
+            ? { 'X-GEO-Bootstrap-Token': body.bootstrapToken }
+            : undefined,
+          json: {
+            bootstrap_token: body.bootstrapToken,
+            display_name: body.displayName,
+          },
+          idempotent: true,
+          csrf: true,
+        });
+        return normalizeCreationOptions(raw);
+      },
       setup: (body: AuthSetupRequest) =>
         request<AuthSetupResponse>('/api/v1/auth/setup', {
           method: 'POST',
-          json: body,
+          headers: body.bootstrapToken
+            ? { 'X-GEO-Bootstrap-Token': body.bootstrapToken }
+            : undefined,
+          json: {
+            bootstrap_token: body.bootstrapToken,
+            ceremonyId: body.ceremonyId,
+            display_name: body.displayName,
+            ...(body.friendlyName ? { friendly_name: body.friendlyName } : {}),
+            attestation: body.attestation,
+          },
           idempotent: true,
           csrf: true,
         }),
@@ -608,26 +1082,25 @@ export function createApiClient(options: ApiClientOptions = {}) {
       },
       loginFinish: (body: AuthLoginVerifyRequest) => {
         const ceremonyId = body.ceremonyId || body.session_challenge_id || '';
-        const credentialId =
-          body.credentialId ||
-          (typeof body.assertion?.id === 'string' ? body.assertion.id : undefined) ||
-          'scaffold';
-        return request<{ sessionId: string; expiresAt: string; stepUp?: boolean }>(
-          '/api/v1/auth/login/verify',
-          {
-            method: 'POST',
-            json: {
-              ceremonyId,
-              credentialId,
-              ...(body.sessionId ? { sessionId: body.sessionId } : {}),
-            },
-            idempotent: true,
-            csrf: true,
+        return request<AuthLoginVerifyResponse>('/api/v1/auth/login/verify', {
+          method: 'POST',
+          json: {
+            ceremonyId,
+            assertion: body.assertion,
+            ...(body.sessionId ? { sessionId: body.sessionId } : {}),
           },
-        );
+          idempotent: true,
+          csrf: true,
+        });
       },
       logout: () =>
         request<void>('/api/v1/auth/logout', {
+          method: 'POST',
+          idempotent: true,
+          csrf: true,
+        }),
+      clearStepUp: () =>
+        request<AuthStepUpClearResponse>('/api/v1/auth/step-up/clear', {
           method: 'POST',
           idempotent: true,
           csrf: true,
@@ -650,10 +1123,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
         const raw = await request<Record<string, unknown>>('/api/v1/auth/credentials');
         return { credentials: normalizeList<AuthCredential>(raw, ['credentials', 'items']) };
       },
-      registerBegin: () =>
-        request<Record<string, unknown>>('/api/v1/auth/register/options', {
+      registerBegin: async (): Promise<WebAuthnCreationOptionsJSON> => {
+        const raw = await request<Record<string, unknown>>('/api/v1/auth/register/options', {
           method: 'POST',
           json: {},
+          idempotent: true,
+          csrf: true,
+        });
+        return normalizeCreationOptions(raw);
+      },
+      registerFinish: (body: AuthRegisterVerifyRequest) =>
+        request<AuthRegisterVerifyResponse>('/api/v1/auth/register/verify', {
+          method: 'POST',
+          json: {
+            ceremonyId: body.ceremonyId,
+            attestation: body.attestation,
+            ...(body.friendlyName ? { friendlyName: body.friendlyName } : {}),
+          },
           idempotent: true,
           csrf: true,
         }),
@@ -836,7 +1322,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
           events: normalizeList<AdminCamaraEvent>(raw, ['events', 'items']),
         };
       },
-      audit: () => request<AdminAuditPage>('/api/v1/admin/audit'),
+      audit: (params?: { limit?: number; cursor?: string }) => {
+        const q = new URLSearchParams();
+        if (params?.limit != null) q.set('limit', String(params.limit));
+        if (params?.cursor) q.set('cursor', params.cursor);
+        const qs = q.toString();
+        return request<AdminAuditPage>(`/api/v1/admin/audit${qs ? `?${qs}` : ''}`);
+      },
       backups: async () => {
         const raw = await request<Record<string, unknown>>('/api/v1/admin/backups');
         return {
@@ -863,6 +1355,256 @@ export const legacyApi = {
   ackAlert: api.alerts.ack,
   adminHealth: api.admin.health,
 };
+
+// ---------------------------------------------------------------------------
+// Live WebSocket & Dual-Shape Telemetry Helpers (UX-3, UX-4, UX-10)
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a same-origin WebSocket URL for `/ws/v1/live`.
+ * Relies exclusively on browser session cookies (`__Host-geo_session` / `geo_session`)
+ * sent on the WebSocket HTTP upgrade — never embeds static tokens.
+ */
+export function resolveLiveWebSocketURL(path = '/ws/v1/live'): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return normalized;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${normalized}`;
+}
+
+/**
+ * Extract coordinates from a `LiveUpdateEvent`, preferring canonical
+ * `latitude`/`longitude` and falling back to legacy `lat`/`lon`.
+ */
+export function extractLiveCoordinates(
+  evt: LiveUpdateEvent,
+): { latitude: number; longitude: number } | null {
+  const latitude = evt.latitude ?? evt.lat;
+  const longitude = evt.longitude ?? evt.lon;
+  if (
+    typeof latitude !== 'number' ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    return null;
+  }
+  return { latitude, longitude };
+}
+
+/**
+ * Parse an incoming frame from `/ws/v1/live`.
+ * Recognizes `live.hello`, `live.update`, and `alert.event` (plus legacy
+ * untyped live snapshots) and safely returns `null` for unknown `type` values.
+ */
+export function parseLiveSocketMessage(raw: string | unknown): LiveSocketEvent | null {
+  let data: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const obj = data as Record<string, unknown>;
+  const type = typeof obj.type === 'string' ? obj.type : undefined;
+
+  if (type === 'live.hello') {
+    return {
+      type: 'live.hello',
+      server_time: typeof obj.server_time === 'string' ? obj.server_time : new Date().toISOString(),
+      ttl_seconds: typeof obj.ttl_seconds === 'number' ? obj.ttl_seconds : 90,
+      ...(typeof obj.owner_id === 'string' ? { owner_id: obj.owner_id } : {}),
+    };
+  }
+
+  if (type === 'live.update') {
+    if (typeof obj.device_id !== 'string' || !obj.device_id) return null;
+    return {
+      ...(obj as unknown as LiveUpdateEvent),
+      type: 'live.update',
+      device_id: obj.device_id,
+    };
+  }
+
+  if (type === 'alert.event') {
+    if (typeof obj.alert_id !== 'string' || !obj.alert_id) return null;
+    return {
+      ...(obj as unknown as AlertEvent),
+      type: 'alert.event',
+      alert_id: obj.alert_id,
+      kind: typeof obj.kind === 'string' ? obj.kind : 'system',
+      severity: typeof obj.severity === 'string' ? obj.severity : 'info',
+    };
+  }
+
+  // Transitional support for untyped live snapshots emitted before live.update envelope.
+  if (
+    obj.type === undefined &&
+    typeof obj.device_id === 'string' &&
+    obj.device_id &&
+    (typeof obj.latitude === 'number' || typeof obj.lat === 'number')
+  ) {
+    return {
+      ...(obj as unknown as LiveUpdateEvent),
+      type: 'live.update',
+      device_id: obj.device_id,
+    };
+  }
+
+  // Safely ignore unknown message types.
+  return null;
+}
+
+/**
+ * Parse a dual-shape `TelemetryAck` (or `telemetry.error`) frame.
+ * Understands both canonical `kind: 'trip' | 'live'` and legacy `mode: 'durable' | 'volatile' | 'cleared'`,
+ * and flags `consent_denied` clearly regardless of wire shape.
+ */
+export function parseTelemetryAck(raw: string | unknown): ParsedTelemetryAck | null {
+  let data: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const ack = data as TelemetryAck;
+
+  const errorCode =
+    typeof ack.code === 'string' && ack.code
+      ? ack.code
+      : typeof ack.error === 'string' && ack.error
+        ? ack.error
+        : undefined;
+  const isError = ack.type === 'telemetry.error' || ack.ok === false || Boolean(errorCode);
+  const durable = !isError && (ack.kind === 'trip' || ack.mode === 'durable');
+  const cleared = !isError && ack.mode === 'cleared';
+  const kind: ParsedTelemetryAck['kind'] = isError
+    ? 'error'
+    : durable
+      ? 'trip'
+      : cleared
+        ? 'cleared'
+        : 'live';
+
+  return {
+    accepted: !isError,
+    kind,
+    durable,
+    cleared,
+    consentDenied: errorCode === 'consent_denied',
+    errorCode,
+    message: typeof ack.message === 'string' ? ack.message : undefined,
+    deviceId: typeof ack.device_id === 'string' ? ack.device_id : undefined,
+    tripId: typeof ack.trip_id === 'string' ? ack.trip_id : undefined,
+    seq: typeof ack.seq === 'number' ? ack.seq : undefined,
+    serverTime: typeof ack.server_time === 'string' ? ack.server_time : undefined,
+    raw: ack,
+  };
+}
+
+export type LiveSocketStatus = 'connecting' | 'connected' | 'disconnected';
+
+export interface LiveSocketHandlers {
+  url?: string;
+  onHello?: (event: LiveHelloEvent) => void;
+  onLiveUpdate?: (event: LiveUpdateEvent) => void;
+  onAlert?: (event: AlertEvent) => void;
+  onStatusChange?: (status: LiveSocketStatus) => void;
+  /** Maximum reconnect backoff in milliseconds (default 15000). */
+  maxBackoffMs?: number;
+}
+
+/**
+ * Connect to `/ws/v1/live` using same-origin browser session cookies with bounded
+ * exponential reconnect. Returns a cleanup function that closes the socket.
+ */
+export function connectLiveSocket(handlers: LiveSocketHandlers): () => void {
+  if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
+    return () => {};
+  }
+
+  let closed = false;
+  let ws: WebSocket | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+  const maxBackoff = handlers.maxBackoffMs ?? 15_000;
+  const url = handlers.url ?? resolveLiveWebSocketURL('/ws/v1/live');
+
+  const connect = () => {
+    if (closed) return;
+    handlers.onStatusChange?.('connecting');
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      handlers.onStatusChange?.('disconnected');
+      scheduleReconnect();
+      return;
+    }
+
+    ws.onopen = () => {
+      attempt = 0;
+      handlers.onStatusChange?.('connected');
+    };
+
+    ws.onmessage = (msg) => {
+      const parsed = parseLiveSocketMessage(msg.data);
+      if (!parsed) return;
+      switch (parsed.type) {
+        case 'live.hello':
+          handlers.onHello?.(parsed);
+          break;
+        case 'live.update':
+          handlers.onLiveUpdate?.(parsed);
+          break;
+        case 'alert.event':
+          handlers.onAlert?.(parsed);
+          break;
+      }
+    };
+
+    ws.onerror = () => {
+      /* onclose handles status & backoff */
+    };
+
+    ws.onclose = () => {
+      ws = null;
+      handlers.onStatusChange?.('disconnected');
+      if (!closed) {
+        scheduleReconnect();
+      }
+    };
+  };
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delay = Math.min(1_000 * 2 ** attempt, maxBackoff);
+    attempt = Math.min(attempt + 1, 6);
+    retryTimer = setTimeout(connect, delay);
+  };
+
+  connect();
+
+  return () => {
+    closed = true;
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (ws) {
+      try {
+        ws.close();
+      } catch {
+        /* ignore close errors */
+      }
+      ws = null;
+    }
+  };
+}
 
 /**
  * Approximate a circle as a GeoJSON Polygon (closed ring) for GeofenceCreateRequest.

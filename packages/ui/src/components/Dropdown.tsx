@@ -28,7 +28,7 @@ export const DropdownContent = forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[10rem] overflow-visible rounded-geo border border-border bg-surface-elevated p-1 shadow-panel',
+        'z-50 min-w-[10rem] overflow-hidden rounded-geo border border-border bg-surface-elevated p-1 shadow-panel',
         className,
       )}
       {...props}

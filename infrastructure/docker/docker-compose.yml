@@ -10,12 +10,15 @@ x-go-service: &go-service
   restart: unless-stopped
   # Optional local env (copy .env.example → .env). Missing file is OK for `compose config`.
   environment: &go-env
-    DATABASE_URL: postgres://${POSTGRES_USER:-geo}:${POSTGRES_PASSWORD:-geo_dev_change_me}@postgres:5432/${POSTGRES_DB:-geo_sentinel}?sslmode=disable
-    REDIS_URL: redis://redis:6379/0
+    # Runtime services connect as the non-superuser, non-BYPASSRLS `geo_app` role (migrations use POSTGRES_USER / MIGRATE_DATABASE_URL).
+    DATABASE_URL: ${APP_DATABASE_URL:-postgres://geo_app:geo_app_dev_change_me@postgres:5432/geo_sentinel?sslmode=disable}
+    REDIS_URL: redis://:${REDIS_PASSWORD:-geo_dev_redis_change_me}@redis:6379/0
     LIVE_LOCATION_TTL_SECONDS: ${LIVE_LOCATION_TTL_SECONDS:-90}
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
     LOG_LEVEL: ${LOG_LEVEL:-info}
     GEO_ENV: ${GEO_ENV:-development}
+    GEO_RP_ID: ${GEO_RP_ID:-localhost}
+    GEO_RP_ORIGINS: ${GEO_RP_ORIGINS:-http://localhost:8080,https://localhost:8443,http://localhost:5173}
     GEO_OWNER_BOOTSTRAP_TOKEN: ${GEO_OWNER_BOOTSTRAP_TOKEN:-}
     FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
     CAMARA_WEBHOOK_SECRET: ${CAMARA_WEBHOOK_SECRET:-}
@@ -35,7 +38,7 @@ services:
     volumes:
       - geo_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-geo} -d ${POSTGRES_DB:-geo_sentinel}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-geo} -d ${POSTGRES_DB:-geo_sentinel}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -45,9 +48,18 @@ services:
   redis:
     # Volatile live state only — no AOF, no persistence volume.
     image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "no", "--save", "", "--maxmemory-policy", "allkeys-lru"]
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "no"
+      - "--save"
+      - ""
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:-geo_dev_redis_change_me}"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"${REDIS_PASSWORD:-geo_dev_redis_change_me}\" ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -63,6 +75,11 @@ services:
     environment:
       <<: *go-env
       CORE_API_ADDR: ":8080"
+      GEO_TRUSTED_PROXIES: ${GEO_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
+      INGEST_GATEWAY_HEALTH_URL: ${INGEST_GATEWAY_HEALTH_URL:-http://ingest-gateway:8081/healthz}
+      CAMARA_BRIDGE_HEALTH_URL: ${CAMARA_BRIDGE_HEALTH_URL:-http://camara-bridge:8082/healthz}
+      CAMARA_UPSTREAM_HEALTH_URL: ${CAMARA_UPSTREAM_HEALTH_URL:-http://camara-simulator:8090/healthz}
+      CAMARA_MODE: ${CAMARA_MODE:-simulator}
     expose:
       - "8080"
     healthcheck:
@@ -84,7 +101,8 @@ services:
       INGEST_GATEWAY_ADDR: ":8081"
       # Dev scaffold secret map: device_id:shared_secret (soak uses soak-device).
       INGEST_DEVICE_SECRETS: ${INGEST_DEVICE_SECRETS:-soak-device:soak-secret}
-      INGEST_LIVE_TOKENS: ${INGEST_LIVE_TOKENS:-dev-live-token:*}
+      # Live WS authenticates via owner session cookie; dev opt-in must be explicit and non-wildcard.
+      INGEST_LIVE_TOKENS: ${INGEST_LIVE_TOKENS:-}
     expose:
       - "8081"
     healthcheck:
@@ -156,8 +174,8 @@ services:
       - ../../apps/user/dist:/usr/share/nginx/html/app:ro
       - ../../apps/admin/dist:/usr/share/nginx/html/admin:ro
     ports:
-      - "${GEO_HTTP_PORT:-8080}:80"
-      - "${GEO_HTTPS_PORT:-8443}:443"
+      - "${GEO_BIND_ADDR:-127.0.0.1}:${GEO_HTTP_PORT:-8080}:80"
+      - "${GEO_BIND_ADDR:-127.0.0.1}:${GEO_HTTPS_PORT:-8443}:443"
     depends_on:
       - core-api
       - ingest-gateway
@@ -209,7 +227,7 @@ services:
     image: grafana/grafana:11.3.1
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-geo_grafana_change_me}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
     volumes:

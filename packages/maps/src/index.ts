@@ -15,4 +15,4 @@ export {
   resolveBasemapStyle,
   resolvePmtilesURL,
 } from './pmtiles';
-export type { PmtilesBasemapOptions } from './pmtiles';
+export type { PmtilesBasemapOptions, PmtilesResolveEnv } from './pmtiles';

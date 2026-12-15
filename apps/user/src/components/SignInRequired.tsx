@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, isSetupCompleted } from '@geo/api-client';
 import { resolvePublicLoginURL, resolvePublicSetupURL } from '@geo/config';
-import { Button } from '@geo/ui';
+import { Button, SkipLink, useDocumentTitle } from '@geo/ui';
 
 export function SignInRequired({
   title = 'Sign in required',
@@ -10,6 +10,7 @@ export function SignInRequired({
   title?: string;
   description?: string;
 }) {
+  useDocumentTitle(title);
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: () => api.auth.me(),
@@ -20,20 +21,23 @@ export function SignInRequired({
   const setupHref = resolvePublicSetupURL();
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4 p-6">
-      <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
-      <h1 className="text-2xl font-semibold tracking-tight text-text">{title}</h1>
-      <p className="text-sm text-text-muted">{description}</p>
-      <div className="flex flex-wrap gap-3">
-        <Button asChild>
-          <a href={loginHref}>Passkey sign-in</a>
-        </Button>
-        {setupDone ? null : (
-          <Button asChild variant="secondary">
-            <a href={setupHref}>First-time setup</a>
+    <div className="min-h-full">
+      <SkipLink />
+      <main id="main-content" className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
+        <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{title}</h1>
+        <p className="text-sm text-text-muted">{description}</p>
+        <div className="flex flex-wrap gap-3 pt-1">
+          <Button asChild className="min-h-11">
+            <a href={loginHref}>Passkey sign-in</a>
           </Button>
-        )}
-      </div>
+          {setupDone ? null : (
+            <Button asChild variant="secondary" className="min-h-11">
+              <a href={setupHref}>First-time setup</a>
+            </Button>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

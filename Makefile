@@ -66,29 +66,43 @@ dev:
 migrate:
 	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
 	@set -a; . $(ENV_FILE); set +a; \
-	  $(GO) run ./scripts/migrate.go up
+	  MIGRATE_DSN="$${MIGRATE_DATABASE_URL:-postgres://$${POSTGRES_USER:-geo}:$${POSTGRES_PASSWORD:-geo_dev_change_me}@$${POSTGRES_HOST:-127.0.0.1}:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-geo_sentinel}?sslmode=disable}"; \
+	  DATABASE_URL="$$MIGRATE_DSN" $(GO) run ./scripts/migrate.go up
 
 simulate:
 	$(COMPOSE_SOAK) up --build camara-simulator device-simulator
 
-# Local HTTP soak without nginx/TLS. Publishes 8080/8081/8082/8090/5432/6379.
+# Local HTTP soak without nginx/TLS. Publishes loopback-only 8080/8081/8082/8090/5432/6379.
 soak:
 	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
 	@echo "==> starting postgres + redis"
 	@$(COMPOSE_SOAK) up -d postgres redis
-	@echo "==> waiting for postgres/redis healthy"
-	@for i in $$(seq 1 60); do \
-	  $(COMPOSE_SOAK) exec -T postgres pg_isready -U $${POSTGRES_USER:-geo} -d $${POSTGRES_DB:-geo_sentinel} >/dev/null 2>&1 \
-	    && $(COMPOSE_SOAK) exec -T redis redis-cli ping 2>/dev/null | grep -q PONG \
-	    && break; \
-	  sleep 1; \
-	  if [ $$i -eq 60 ]; then echo "deps not healthy" >&2; exit 1; fi; \
-	done
+	@echo "==> waiting for postgres (2x consecutive TCP SELECT 1) + authenticated redis"
+	@set -a; . $(ENV_FILE); set +a; \
+	  PG_USER="$${POSTGRES_USER:-geo}"; \
+	  PG_DB="$${POSTGRES_DB:-geo_sentinel}"; \
+	  PG_PASS="$${POSTGRES_PASSWORD:-geo_dev_change_me}"; \
+	  RD_PASS="$${REDIS_PASSWORD:-geo_dev_redis_change_me}"; \
+	  PG_OK=0; \
+	  for i in $$(seq 1 90); do \
+	    if $(COMPOSE_SOAK) exec -T -e PGPASSWORD="$$PG_PASS" postgres \
+	        psql -h 127.0.0.1 -U "$$PG_USER" -d "$$PG_DB" -tAc "SELECT 1" 2>/dev/null | tr -d '[:space:]' | grep -qx 1; then \
+	      PG_OK=$$((PG_OK + 1)); \
+	    else \
+	      PG_OK=0; \
+	    fi; \
+	    if [ "$$PG_OK" -ge 2 ] \
+	       && $(COMPOSE_SOAK) exec -T redis redis-cli --no-auth-warning -a "$$RD_PASS" ping 2>/dev/null | tr -d '\r' | grep -qx PONG; then \
+	      break; \
+	    fi; \
+	    sleep 1; \
+	    if [ $$i -eq 90 ]; then echo "deps not healthy after 90s (pg_ok=$$PG_OK)" >&2; exit 1; fi; \
+	  done
 	@echo "==> migrate"
 	@$(MAKE) migrate
 	@echo "==> build/start core services + camara simulator"
 	@$(COMPOSE_SOAK) up -d --build core-api ingest-gateway camara-bridge camara-simulator
-	@echo "==> healthz + API soak"
+	@echo "==> healthz + readyz + API soak"
 	@chmod +x scripts/soak.sh
 	@./scripts/soak.sh
 

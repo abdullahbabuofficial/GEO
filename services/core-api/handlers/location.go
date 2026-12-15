@@ -14,7 +14,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const liveKeyPrefix = "live:device:"
+const (
+	liveKeyPrefix      = "live:device:"
+	recordingKeyPrefix = "recording:device:"
+)
 
 // redisLiveSnapshot mirrors ingest-gateway LiveSnapshot JSON.
 type redisLiveSnapshot struct {
@@ -39,7 +42,7 @@ func (a *API) liveTTL() time.Duration {
 }
 
 // LiveLocations reads Redis live:device:* keys for the owner's devices.
-// If Redis is unavailable, returns an empty list (not an error).
+// When live_tracking consent is not granted, returns an empty list immediately.
 func (a *API) LiveLocations(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -50,6 +53,21 @@ func (a *API) LiveLocations(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 
 	now := time.Now().UTC()
+	granted, err := a.Store.IsConsentGranted(r.Context(), sess.OwnerID, "live_tracking")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !granted {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"generated_at":    now,
+			"points":          []LiveLocationPoint{},
+			"locations":       []LiveLocationPoint{},
+			"consent_revoked": true,
+		})
+		return
+	}
+
 	points := a.loadLivePoints(r.Context(), sess.OwnerID, now)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"generated_at": now,
@@ -58,6 +76,7 @@ func (a *API) LiveLocations(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeviceLocation returns live location for one owned device.
+// When live_tracking consent is not granted, hides live location immediately (404).
 func (a *API) DeviceLocation(w http.ResponseWriter, r *http.Request) {
 	sess, err := requireSession(r)
 	if err != nil {
@@ -70,6 +89,23 @@ func (a *API) DeviceLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+
+	granted, err := a.Store.IsConsentGranted(r.Context(), sess.OwnerID, "live_tracking")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !granted {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error":           map[string]any{"code": "consent_revoked", "message": "live_tracking consent not granted"},
+			"device_id":       id,
+			"live":            nil,
+			"consent_revoked": true,
+		})
+		return
+	}
+
 	now := time.Now().UTC()
 	pt, ok := a.loadLivePoint(r.Context(), id, now)
 	if !ok {
@@ -88,6 +124,12 @@ func (a *API) DeviceLocation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) loadLivePoints(ctx context.Context, ownerID string, now time.Time) []LiveLocationPoint {
+	if a.Store != nil {
+		granted, err := a.Store.IsConsentGranted(ctx, ownerID, "live_tracking")
+		if err != nil || !granted {
+			return []LiveLocationPoint{}
+		}
+	}
 	devices, err := a.Auth.ListDevices(ctx, ownerID)
 	if err != nil || a.Redis == nil {
 		return []LiveLocationPoint{}
@@ -110,7 +152,7 @@ func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time)
 	}
 	raw, err := a.Redis.Get(ctx, liveKeyPrefix+deviceID).Bytes()
 	if err != nil {
-		// redis.Nil or connection errors → treat as empty, never 5xx for live GETs.
+		// redis.Nil or connection errors -> treat as empty, never 5xx for live GETs.
 		return LiveLocationPoint{}, false
 	}
 	var snap redisLiveSnapshot

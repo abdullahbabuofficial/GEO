@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
+	"github.com/abdullahbabuofficial/GEO/internal/observability"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -15,10 +16,17 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 	if api.Resources == nil {
 		api.Resources = NewResourceStore()
 	}
+	if api.Metrics == nil {
+		api.Metrics = observability.NewMetrics("core-api")
+	}
+	if api.RecoveryLimiter == nil {
+		api.RecoveryLimiter = middleware.DefaultRecoveryLimiter()
+	}
 
 	r := chi.NewRouter()
-	r.Use(chimw.RealIP)
+	r.Use(middleware.TrustedRealIP)
 	r.Use(chimw.Recoverer)
+	r.Use(api.Metrics.Middleware)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.CSRF)
@@ -33,10 +41,12 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 
 	r.Get("/healthz", api.Healthz)
 	r.Get("/readyz", api.Readyz)
+	r.Get("/metrics", api.Metrics.Handler().ServeHTTP)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
 			r.Get("/me", api.Me)
+			r.Post("/setup/options", api.SetupOptions)
 			r.Post("/setup", api.Setup)
 			r.Post("/logout", api.Logout)
 			r.Post("/recovery", api.Recovery)
@@ -56,6 +66,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 				r.Use(middleware.RequireAuth)
 				r.Patch("/me", api.UpdateProfile)
 				r.Get("/credentials", api.ListCredentials)
+				r.Post("/step-up/clear", api.ClearStepUp)
 			})
 		})
 

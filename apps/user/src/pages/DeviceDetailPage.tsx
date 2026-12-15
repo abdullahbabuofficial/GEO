@@ -1,6 +1,13 @@
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, deriveViewState } from '@geo/api-client';
+import {
+  api,
+  deriveViewState,
+  isApiClientError,
+  isConsentDenied,
+  isServiceUnavailable,
+} from '@geo/api-client';
 import { APP_ROUTES } from '@geo/config';
 import { Button, Switch } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
@@ -8,6 +15,8 @@ import { DemoPage } from '../components/DemoPage';
 export function DeviceDetailPage() {
   const { id: deviceId = '' } = useParams();
   const qc = useQueryClient();
+  const [consentDenied, setConsentDenied] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const deviceQ = useQuery({
     queryKey: ['devices', deviceId],
@@ -23,11 +32,33 @@ export function DeviceDetailPage() {
 
   const startMut = useMutation({
     mutationFn: () => api.sessions.start({ device_id: deviceId, record: false }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+    onSuccess: () => {
+      setConsentDenied(false);
+      setActionError(null);
+      void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
+    },
+    onError: (err) => {
+      if (isConsentDenied(err)) {
+        setConsentDenied(true);
+        setActionError(null);
+        return;
+      }
+      setConsentDenied(false);
+      setActionError(
+        isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not start live tracking.',
+      );
+    },
   });
   const stopMut = useMutation({
     mutationFn: () => api.sessions.stop({ device_id: deviceId }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['locations', 'live'] }),
+    onSuccess: () => {
+      setActionError(null);
+      void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
+    },
   });
   const revokeMut = useMutation({
     mutationFn: () => api.devices.revoke(deviceId),
@@ -61,6 +92,41 @@ export function DeviceDetailPage() {
     >
       {device ? (
         <div className="space-y-4">
+          {consentDenied ? (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-geo border border-warning/40 bg-warning/10 p-4 text-sm"
+            >
+              <p className="font-semibold text-warning">Live tracking consent required</p>
+              <p className="mt-1 text-text">
+                Enable <span className="font-mono">live_tracking</span> in Privacy settings before
+                starting a live session for this device.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button asChild size="sm" variant="secondary" className="min-h-11">
+                  <Link to={APP_ROUTES.privacy}>Open Privacy settings</Link>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-11"
+                  onClick={() => setConsentDenied(false)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          ) : actionError ? (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-geo border border-critical/40 bg-critical/10 p-3 text-sm text-critical"
+            >
+              {actionError}
+            </div>
+          ) : null}
+
           <dl className="grid gap-3 rounded-geo border border-border bg-surface p-4 sm:grid-cols-2">
             <div>
               <dt className="text-xs text-text-muted">Status</dt>
@@ -86,7 +152,7 @@ export function DeviceDetailPage() {
             </div>
           </dl>
 
-          <label className="flex items-center justify-between rounded-geo border border-border bg-surface px-4 py-3">
+          <label className="flex min-h-11 items-center justify-between rounded-geo border border-border bg-surface px-4 py-3">
             <span className="text-sm text-text">Allow live tracking</span>
             <Switch
               checked={trackingOn}
@@ -99,11 +165,12 @@ export function DeviceDetailPage() {
           </label>
 
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="secondary">
+            <Button asChild variant="secondary" className="min-h-11">
               <Link to={APP_ROUTES.devices}>Back to devices</Link>
             </Button>
             <Button
               variant="danger"
+              className="min-h-11"
               disabled={revokeMut.isPending || device.status === 'revoked'}
               onClick={() => revokeMut.mutate()}
             >

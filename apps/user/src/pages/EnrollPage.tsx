@@ -1,158 +1,162 @@
-import { useEffect, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import QRCode from 'qrcode';
+import { useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   enrollmentConfirmBody,
   isApiClientError,
+  isServiceUnavailable,
   mapEnrollmentStart,
+  type DeviceEnrollStartResponse,
   type EnrollmentView,
   type Platform,
 } from '@geo/api-client';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
+import { QrCodeSvg } from '../components/QrCodeSvg';
 
-function formatExpiry(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function EnrollmentQr({ payload }: { payload: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setSrc(null);
-    setFailed(false);
-    QRCode.toDataURL(payload, {
-      margin: 2,
-      width: 220,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#0f172a', light: '#ffffff' },
-    })
-      .then((url) => {
-        if (!cancelled) setSrc(url);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [payload]);
-
-  if (failed) {
-    return <p className="text-sm text-critical">Could not draw the QR code. Copy the token instead.</p>;
-  }
-  if (!src) {
-    return <p className="text-sm text-text-muted">Drawing QR code…</p>;
-  }
-  return (
-    <img
-      src={src}
-      width={220}
-      height={220}
-      alt="Enrollment QR code"
-      className="h-auto w-[220px] max-w-full"
-    />
-  );
+interface StartedEnrollment {
+  raw: DeviceEnrollStartResponse;
+  view: EnrollmentView;
+  platform: Platform;
 }
 
 export function EnrollPage() {
+  const qc = useQueryClient();
   const [label, setLabel] = useState('This device');
   const [platform, setPlatform] = useState<Platform>('web');
-  const [enrollment, setEnrollment] = useState<EnrollmentView | null>(null);
-  const [startedPlatform, setStartedPlatform] = useState<Platform | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<StartedEnrollment | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [confirmMsg, setConfirmMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
-  const shownToken = useRef<string | null>(null);
-  shownToken.current = enrollment?.enrollmentToken ?? null;
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const startMut = useMutation({
     mutationFn: async () => {
-      const data = await api.devices.enrollStart({
+      const requestedPlatform = platform;
+      const raw = await api.devices.enrollStart({
         label: label.trim() || 'Device',
-        platform,
+        platform: requestedPlatform,
       });
-      return { view: mapEnrollmentStart(data), platform };
+      const view = mapEnrollmentStart(raw);
+      return { raw, view, platform: requestedPlatform } satisfies StartedEnrollment;
     },
-    onSuccess: ({ view, platform: started }) => {
-      setEnrollment(view);
-      setStartedPlatform(started);
-      setStatus(null);
+    onSuccess: (started) => {
+      setEnrollment(started);
+      setCopied(false);
+      setCopyStatus(null);
+      setConfirmMsg(null);
       setError(null);
     },
     onError: (err) => {
-      setStatus(null);
-      setError(isApiClientError(err) ? err.message : err instanceof Error ? err.message : 'Enrollment start failed');
+      if (isServiceUnavailable(err)) {
+        setError('Service unavailable. Try again shortly.');
+      } else if (isApiClientError(err)) {
+        setError(err.message);
+      } else if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('Enrollment start failed.');
+      }
     },
   });
 
   const confirmMut = useMutation({
-    mutationFn: (token: string) => {
-      // Simulator only. The phone posts its own key; this browser does not mint one.
-      return api.devices
-        .enrollConfirm(
-          enrollmentConfirmBody({ enrollment_token: token }, '', {
-            device_label: label.trim() || 'Simulator',
-            platform: 'simulator',
-          }),
-        )
-        .then((device) => ({ device, token }));
+    mutationFn: () => {
+      if (!enrollment) throw new Error('Start enrollment first.');
+      if (enrollment.platform !== 'simulator') {
+        throw new Error('Quick-confirm is only available for simulator devices.');
+      }
+      return api.devices.enrollConfirm(
+        enrollmentConfirmBody(enrollment.raw, undefined, { platform: 'simulator' }),
+      );
     },
-    onSuccess: ({ device, token }) => {
-      if (shownToken.current !== token) return;
-      setConfirmedToken(token);
-      setStatus(`Simulator ${device.label || 'device'} is now ${device.status || 'active'}.`);
+    onSuccess: (device) => {
+      const deviceName =
+        device && typeof device === 'object' && 'label' in device && device.label
+          ? device.label
+          : label.trim() || 'Simulator device';
+      const status =
+        device && typeof device === 'object' && 'status' in device && device.status
+          ? device.status
+          : 'active';
+      setConfirmMsg(`Device ${deviceName} is now ${status}.`);
       setError(null);
+      void qc.invalidateQueries({ queryKey: ['devices'] });
     },
-    onError: (err, token) => {
-      if (shownToken.current !== token) return;
-      setStatus(null);
-      setError(isApiClientError(err) ? err.message : err instanceof Error ? err.message : 'Enrollment confirm failed');
+    onError: (err) => {
+      if (isServiceUnavailable(err)) {
+        setError('Service unavailable. Try again shortly.');
+      } else {
+        setError(isApiClientError(err) ? err.message : 'Enrollment confirmation failed.');
+      }
     },
   });
 
-  async function copyToken() {
+  const handleCopyToken = async () => {
     if (!enrollment) return;
     try {
-      await navigator.clipboard.writeText(enrollment.enrollmentToken);
-      setStatus('Enrollment token copied');
-      setError(null);
+      await navigator.clipboard?.writeText(enrollment.view.enrollmentToken);
+      setCopied(true);
+      setCopyStatus('Enrollment token copied to clipboard.');
     } catch {
-      setStatus(null);
-      setError('Could not copy the enrollment token');
+      setCopied(false);
+      setCopyStatus('Could not copy automatically. Select and copy the token above.');
     }
-  }
+  };
+
+  const formattedExpiry = enrollment
+    ? new Date(enrollment.view.expiresAt).toLocaleString()
+    : null;
+  const showSimulatorConfirm =
+    platform === 'simulator' && enrollment?.platform === 'simulator';
 
   return (
     <DemoPage
       title="Enroll device"
-      description="Create an expiring enrollment code. Scan the QR with the phone, or copy the token. The phone confirms enrollment."
+      description="Generate an expiring QR enrollment token. Confirmation must happen on the device being enrolled."
       emptyTitle="Enrollment disabled"
       emptyDescription="Owner setup is incomplete or enrollment is locked."
       derivedState="active"
       hideSwitcher
     >
-      <div className="space-y-4 rounded-geo border border-border bg-surface p-4 sm:p-6">
+      <div className="space-y-4 rounded-geo border border-border bg-surface p-6">
+        {!isOnline ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-geo border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+          >
+            You are offline. Reconnect to start device enrollment.
+          </div>
+        ) : null}
+
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm" htmlFor="enroll-label">
+          <label className="block text-sm">
             <span className="text-text-muted">Label</span>
             <input
-              id="enroll-label"
-              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
             />
           </label>
-          <label className="block text-sm" htmlFor="enroll-platform">
+          <label className="block text-sm">
             <span className="text-text-muted">Platform</span>
             <select
-              id="enroll-platform"
-              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
               value={platform}
               onChange={(e) => setPlatform(e.target.value as Platform)}
             >
@@ -164,74 +168,91 @@ export function EnrollPage() {
           </label>
         </div>
 
-        <div className="mx-auto flex w-full max-w-sm flex-col items-stretch gap-4 rounded-geo border border-dashed border-accent/40 bg-bg p-4">
+        <div className="mx-auto flex min-h-56 w-full max-w-md flex-col items-center justify-center gap-3 rounded-geo border border-dashed border-accent/40 bg-bg p-5 text-center">
           {enrollment ? (
             <>
-              <div className="mx-auto rounded-geo bg-white p-3">
-                <EnrollmentQr payload={enrollment.qrPayload} />
+              <div className="rounded-geo bg-white p-2 shadow-float">
+                <QrCodeSvg
+                  value={enrollment.view.qrPayload}
+                  size={192}
+                  label="Device enrollment QR code"
+                  className="block h-48 w-48"
+                />
               </div>
-              <div>
-                <p id="enrollment-token-label" className="text-sm text-text-muted">
+              <div className="w-full space-y-1 text-left">
+                <p className="text-xs font-medium uppercase tracking-wide text-text-muted">
                   Enrollment token
                 </p>
-                <p
-                  aria-labelledby="enrollment-token-label"
-                  className="mt-1 break-all font-mono text-sm text-text"
+                <code
+                  data-testid="enrollment-token"
+                  className="geo-mono block w-full select-all break-all rounded-geo border border-border bg-surface px-3 py-2 text-xs text-text"
                 >
-                  {enrollment.enrollmentToken}
-                </p>
+                  {enrollment.view.enrollmentToken}
+                </code>
               </div>
-              <time dateTime={enrollment.expiresAt} className="text-sm text-text">
-                Expires {formatExpiry(enrollment.expiresAt)}
-              </time>
+              <p className="text-xs font-medium text-warning">
+                Expires {formattedExpiry}
+              </p>
             </>
           ) : (
-            <p className="py-10 text-center text-sm text-text-muted">
-              Start enrollment to show the token and QR code
+            <p className="geo-mono text-xs text-text-muted">
+              Start enrollment to generate an expiring QR code and token.
             </p>
           )}
         </div>
 
         <p className="text-sm text-text-muted">
-          Scan with the GEO Sentinel agent on the target phone. Tracking never starts silently.
+          Scan with the GEO Sentinel agent on the target device or enter the enrollment token
+          there. Tracking never starts silently.
         </p>
 
-        <div role="status" aria-live="polite">
-          {error ? <p className="text-sm text-critical">{error}</p> : null}
-          {status ? <p className="text-sm text-success">{status}</p> : null}
-        </div>
+        {copyStatus ? (
+          <p role="status" aria-live="polite" className="text-sm text-success">
+            {copyStatus}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" aria-live="assertive" className="text-sm text-critical">
+            {error}
+          </p>
+        ) : null}
+        {confirmMsg ? (
+          <p role="status" aria-live="polite" className="text-sm text-success">
+            {confirmMsg}
+          </p>
+        ) : null}
 
         <div className="flex flex-wrap gap-2">
           <Button
-            disabled={startMut.isPending || confirmMut.isPending}
+            className="min-h-11"
+            disabled={startMut.isPending || !isOnline}
             onClick={() => startMut.mutate()}
           >
-            {enrollment ? 'Refresh code' : 'Start enrollment'}
+            {startMut.isPending
+              ? 'Starting…'
+              : enrollment
+                ? 'Refresh code'
+                : 'Start enrollment'}
           </Button>
           <Button
             variant="secondary"
-            disabled={!enrollment || startMut.isPending || confirmMut.isPending}
-            onClick={() => void copyToken()}
+            className="min-h-11"
+            disabled={!enrollment}
+            onClick={() => void handleCopyToken()}
           >
-            Copy token
+            {copied ? 'Copied token' : 'Copy token'}
           </Button>
-          {startedPlatform === 'simulator' &&
-          enrollment &&
-          confirmedToken !== enrollment.enrollmentToken ? (
+          {showSimulatorConfirm ? (
             <Button
               variant="secondary"
-              disabled={confirmMut.isPending || startMut.isPending}
-              onClick={() => confirmMut.mutate(enrollment.enrollmentToken)}
+              className="min-h-11"
+              disabled={confirmMut.isPending || !isOnline}
+              onClick={() => confirmMut.mutate()}
             >
-              Confirm simulator
+              {confirmMut.isPending ? 'Confirming…' : 'Confirm simulator device'}
             </Button>
           ) : null}
         </div>
-        {startedPlatform === 'simulator' && enrollment ? (
-          <p className="text-sm text-text-muted">
-            Simulator only. This does not pair a phone.
-          </p>
-        ) : null}
       </div>
     </DemoPage>
   );

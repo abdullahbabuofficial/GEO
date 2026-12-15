@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,8 +24,14 @@ type CloudEvent struct {
 }
 
 func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
+	providerName := normalizeProvider(s.cfg.Mode)
+	if s.provider != nil {
+		providerName = normalizeProvider(s.provider.Mode())
+	}
+
 	if s.cfg.WebhookSecret == "" {
 		s.log.Error("CAMARA_WEBHOOK_SECRET unset; rejecting all webhooks")
+		s.recordWebhookMetric(providerName, "unconfigured")
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "webhook_secret_unconfigured",
 		})
@@ -33,39 +40,70 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.recordWebhookMetric(providerName, "bad_request")
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "read failed"})
 		return
 	}
 	if !verifyHMAC(s.cfg.WebhookSecret, body, r.Header.Get("X-Camara-Signature")) {
 		s.log.Warn("camara webhook auth failed")
+		s.recordWebhookMetric(providerName, "unauthorized")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid signature"})
 		return
 	}
 
 	var ce CloudEvent
 	if err := json.Unmarshal(body, &ce); err != nil {
+		s.recordWebhookMetric(providerName, "bad_request")
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid cloud event"})
 		return
 	}
-	eventID := ce.ID
+	eventID := strings.TrimSpace(ce.ID)
 	if eventID == "" {
-		eventID = r.Header.Get("Ce-Id")
+		eventID = strings.TrimSpace(r.Header.Get("Ce-Id"))
 	}
-	eventType := ce.Type
+	eventType := strings.TrimSpace(ce.Type)
 	if eventType == "" {
-		eventType = r.Header.Get("Ce-Type")
+		eventType = strings.TrimSpace(r.Header.Get("Ce-Type"))
 	}
 	if eventID == "" {
+		s.recordWebhookMetric(providerName, "bad_request")
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing event id"})
 		return
 	}
 
-	dup, err := s.deduper.Exists(r.Context(), eventID)
+	var dataObj map[string]any
+	_ = json.Unmarshal(ce.Data, &dataObj)
+
+	ownerID := ""
+	subID := ""
+	deviceRef := ""
+	if dataObj != nil {
+		if v, ok := dataObj["ownerId"].(string); ok {
+			ownerID = strings.TrimSpace(v)
+		} else if v, ok := dataObj["owner_id"].(string); ok {
+			ownerID = strings.TrimSpace(v)
+		}
+		if v, ok := dataObj["subscriptionId"].(string); ok {
+			subID = v
+		}
+		if device, ok := dataObj["device"].(map[string]any); ok {
+			// Opaque truncated ref — never log phone numbers.
+			if _, ok := device["phoneNumber"].(string); ok {
+				deviceRef = "device:" + truncateID(eventID, 8)
+			}
+		}
+	}
+
+	sum := sha256.Sum256(body)
+	claimed, err := s.deduper.TryClaim(r.Context(), providerName, eventID, ownerID, sum[:])
 	if err != nil {
+		s.log.Error("camara webhook dedup failed", "event_id", eventID, "err", err)
+		s.recordWebhookMetric(providerName, "error")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "dedup failed"})
 		return
 	}
-	if dup {
+	if !claimed {
+		s.recordWebhookMetric(providerName, "duplicate")
 		writeJSON(w, http.StatusOK, map[string]any{"status": "duplicate", "eventId": eventID})
 		return
 	}
@@ -77,28 +115,9 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 	mode := ModeSimulator
 	if s.cfg.Mode == ModeProvider {
 		mode = ModeProvider
-		var dataObj map[string]any
-		_ = json.Unmarshal(ce.Data, &dataObj)
 		if dataObj != nil {
 			if m, ok := dataObj["mode"].(string); ok && m == "simulated" {
 				mode = ModeSimulator
-			}
-		}
-	}
-
-	var dataObj map[string]any
-	_ = json.Unmarshal(ce.Data, &dataObj)
-
-	subID := ""
-	deviceRef := ""
-	if dataObj != nil {
-		if v, ok := dataObj["subscriptionId"].(string); ok {
-			subID = v
-		}
-		if device, ok := dataObj["device"].(map[string]any); ok {
-			// Opaque truncated ref — never log phone numbers.
-			if _, ok := device["phoneNumber"].(string); ok {
-				deviceRef = "device:" + truncateID(eventID, 8)
 			}
 		}
 	}
@@ -114,6 +133,8 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 
 	ev := NetworkEvidence{
 		EventID:      eventID,
+		Provider:     providerName,
+		OwnerID:      ownerID,
 		EvidenceType: evidenceType,
 		Mode:         modeLabel(mode),
 		DeviceRef:    deviceRef,
@@ -124,21 +145,66 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 			"source":  ce.Source,
 		},
 	}
+
+	releaseClaim := func() {
+		relCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if relErr := s.deduper.Release(relCtx, providerName, eventID); relErr != nil {
+			s.log.Warn("camara webhook claim release failed", "event_id", eventID, "err", relErr)
+		}
+	}
+
+	// Enforce camara_enrichment consent when a ConsentChecker is configured.
+	if s.ConsentChecker != nil {
+		granted, err := s.ConsentChecker(r.Context(), ownerID)
+		if err != nil {
+			releaseClaim()
+			s.log.Error("camara consent check failed", "event_id", eventID, "err", err)
+			s.recordWebhookMetric(providerName, "error")
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "consent check failed"})
+			return
+		}
+		if !granted {
+			if err := s.evidence.RecordRejectedEvidence(r.Context(), ev, "consent_denied"); err != nil {
+				releaseClaim()
+				s.log.Error("failed recording rejected evidence", "event_id", eventID, "err", err)
+				s.recordWebhookMetric(providerName, "error")
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "evidence record failed"})
+				return
+			}
+			s.recordWebhookMetric(providerName, "consent_denied")
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":   "consent_denied",
+				"accepted": false,
+				"reason":   "consent_denied",
+				"eventId":  eventID,
+				"mode":     ev.Mode,
+			})
+			return
+		}
+	}
+
 	if err := s.evidence.IngestNetworkEvidence(r.Context(), ev); err != nil {
+		releaseClaim()
+		s.log.Error("camara evidence ingest failed", "event_id", eventID, "err", err)
+		s.recordWebhookMetric(providerName, "error")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "evidence ingest failed"})
 		return
 	}
-	// Mark only after successful ingest so carrier retries remain possible on failure.
-	if err := s.deduper.Mark(r.Context(), eventID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "dedup mark failed"})
-		return
-	}
 
+	s.recordWebhookMetric(providerName, "accepted")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "accepted",
 		"eventId": eventID,
 		"mode":    ev.Mode,
 	})
+}
+
+func (s *Server) recordWebhookMetric(provider, status string) {
+	if s.metrics == nil {
+		return
+	}
+	s.metrics.WebhookEventsTotal.WithLabelValues(s.metrics.Service, provider, status).Inc()
 }
 
 func truncateID(id string, n int) string {

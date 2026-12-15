@@ -1,10 +1,19 @@
+import { motion, useReducedMotion } from 'framer-motion';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, deriveViewState } from '@geo/api-client';
-import { Button } from '@geo/ui';
+import { Button, useTheme } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
+import { useLiveStream } from '../hooks/useLiveStream';
 
 export function AlertsPage() {
   const qc = useQueryClient();
+  const { reducedMotion } = useTheme();
+  const framerReduced = useReducedMotion();
+  const suppressMotion = reducedMotion || Boolean(framerReduced);
+
+  // Keep live socket connected on AlertsPage so incoming alert.event frames appear immediately.
+  useLiveStream(true);
+
   const alertsQ = useQuery({
     queryKey: ['alerts'],
     queryFn: () => api.alerts.list(),
@@ -27,7 +36,13 @@ export function AlertsPage() {
     >
       <ul className="divide-y divide-border rounded-geo border border-border bg-surface">
         {alerts.map((a) => (
-          <li key={a.id} className="px-4 py-3">
+          <motion.li
+            key={a.id}
+            initial={suppressMotion ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="px-4 py-3"
+          >
             <div className="flex items-center justify-between gap-3">
               <p className="font-medium text-text">{a.title}</p>
               <span
@@ -43,7 +58,7 @@ export function AlertsPage() {
             </p>
             {!a.acked_at ? (
               <Button
-                className="mt-2"
+                className="mt-2 min-h-11"
                 size="sm"
                 variant="secondary"
                 disabled={ackMut.isPending}
@@ -54,7 +69,7 @@ export function AlertsPage() {
             ) : (
               <p className="mt-1 text-xs text-success">Acknowledged</p>
             )}
-          </li>
+          </motion.li>
         ))}
       </ul>
     </DemoPage>

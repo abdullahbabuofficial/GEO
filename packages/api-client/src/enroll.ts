@@ -1,7 +1,6 @@
 /**
- * Device enrollment shapes returned by core-api (`internal/auth/devices.go`).
- * Start: device_id, enrollment_token, expires_at, qr_payload.
- * Confirm: enrollment_token plus device_public_key.
+ * Device enrollment wire contracts & pure mappers (UXP-03).
+ * Source of truth: internal/auth/devices.go (EnrollStartResult / EnrollConfirmRequest).
  */
 
 export interface DeviceEnrollStartResponse {
@@ -13,12 +12,11 @@ export interface DeviceEnrollStartResponse {
 
 export interface DeviceEnrollConfirmRequest {
   enrollment_token: string;
-  device_public_key: string;
+  device_public_key?: string;
   device_label?: string;
   platform?: 'android' | 'ios' | 'web' | 'simulator';
 }
 
-/** Fields the enroll screen renders from an enroll-start response. */
 export interface EnrollmentView {
   deviceId: string;
   enrollmentToken: string;
@@ -26,13 +24,34 @@ export interface EnrollmentView {
   qrPayload: string;
 }
 
-const START_FIELDS = ['device_id', 'enrollment_token', 'expires_at', 'qr_payload'] as const;
+const REQUIRED_START_FIELDS = [
+  'device_id',
+  'enrollment_token',
+  'expires_at',
+  'qr_payload',
+] as const;
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Validate and map a `POST /api/v1/devices/enroll/start` response into the UI view model.
+ * Throws a descriptive error if any of the four required wire fields is missing or empty.
+ */
 export function mapEnrollmentStart(body: DeviceEnrollStartResponse): EnrollmentView {
-  const missing = START_FIELDS.filter((key) => !body?.[key]);
-  if (missing.length > 0) {
-    throw new Error(`Enrollment start response is missing ${missing.join(', ')}`);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new Error('Invalid enrollment start response: expected an object');
   }
+
+  const record = body as unknown as Record<string, unknown>;
+  const missing = REQUIRED_START_FIELDS.filter((field) => !isNonEmptyString(record[field]));
+  if (missing.length > 0) {
+    throw new Error(
+      `Invalid enrollment start response: missing required field(s): ${missing.join(', ')}`,
+    );
+  }
+
   return {
     deviceId: body.device_id,
     enrollmentToken: body.enrollment_token,
@@ -42,19 +61,36 @@ export function mapEnrollmentStart(body: DeviceEnrollStartResponse): EnrollmentV
 }
 
 /**
- * Confirm body for the device being enrolled.
- * Callers pass the phone's public key. This helper does not generate one.
+ * Build a `POST /api/v1/devices/enroll/confirm` request body from an enrollment token.
+ * Never fabricates or generates a placeholder `device_public_key`.
  */
 export function enrollmentConfirmBody(
   enrollment: { enrollment_token: string },
-  devicePublicKey: string,
-  extras?: { device_label?: string; platform?: DeviceEnrollConfirmRequest['platform'] },
+  devicePublicKey?: string,
+  extras?: {
+    device_label?: string;
+    platform?: DeviceEnrollConfirmRequest['platform'];
+  },
 ): DeviceEnrollConfirmRequest {
-  const body: DeviceEnrollConfirmRequest = {
+  if (!enrollment || typeof enrollment !== 'object' || !isNonEmptyString(enrollment.enrollment_token)) {
+    throw new Error('Invalid enrollment confirm input: missing required field enrollment_token');
+  }
+
+  const payload: DeviceEnrollConfirmRequest = {
     enrollment_token: enrollment.enrollment_token,
-    device_public_key: devicePublicKey,
   };
-  if (extras?.device_label) body.device_label = extras.device_label;
-  if (extras?.platform) body.platform = extras.platform;
-  return body;
+
+  if (isNonEmptyString(devicePublicKey)) {
+    payload.device_public_key = devicePublicKey.trim();
+  }
+
+  if (isNonEmptyString(extras?.device_label)) {
+    payload.device_label = extras.device_label.trim();
+  }
+
+  if (extras?.platform) {
+    payload.platform = extras.platform;
+  }
+
+  return payload;
 }

@@ -1,15 +1,17 @@
+import { SamplePreviewBanner } from '../components/SamplePreviewBanner';
 import { AdminDemoPage } from './AdminDemoPage';
 
 export function BackupsPage() {
   return (
     <AdminDemoPage
       title="Backups"
-      description="Scaffold placeholder — wire to verified backup drills before trusting this surface."
+      description="Preview of backup inventory and restore verification records."
     >
-      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
-      <p className="text-sm text-text">
-        Last verified restore drill: <span className="font-mono text-text-muted">not run in this build</span>
-      </p>
+      <SamplePreviewBanner detail="This screen shows preview placeholder state until verified backup drills are connected." />
+      <div className="rounded-geo border border-border bg-surface p-4 text-sm text-text">
+        Last verified restore drill:{' '}
+        <span className="font-mono text-text-muted">not run in this build</span>
+      </div>
     </AdminDemoPage>
   );
 }

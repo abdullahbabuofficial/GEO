@@ -4,11 +4,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/abdullahbabuofficial/GEO/internal/privacy"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
-const defaultTripRetentionDays = 7
+const defaultTripRetentionDays = int(privacy.TripPointMinRetention / (24 * time.Hour))
 
 // ListTrips returns owner trips (OpenAPI: { "trips": [...] }).
 func (a *API) ListTrips(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +33,11 @@ func (a *API) CreateTrip(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DeviceID string `json:"device_id"`
 	}
-	if err := decodeJSON(r, &body); err != nil || body.DeviceID == "" {
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "device_id required")
+		return
+	}
+	if body.DeviceID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": map[string]any{"code": "validation_error", "message": "device_id required"},
 		})
@@ -93,10 +98,8 @@ func (a *API) UpdateTrip(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Status string `json:"status"`
 	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": map[string]any{"code": "validation_error", "message": "invalid_json"},
-		})
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeBodyError(w, err, "invalid_json")
 		return
 	}
 	switch body.Status {

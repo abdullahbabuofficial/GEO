@@ -1,7 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from 'react';
 import { cn } from '../lib/cn';
-import { Button } from './Button';
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
@@ -31,37 +30,43 @@ const sideClass: Record<SheetSide, string> = {
 
 export type SheetContentProps = ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: SheetSide;
+  hideClose?: boolean;
 };
 
 export const SheetContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ className, side = 'bottom', children, ...props }, ref) => (
+>(({ className, side = 'bottom', hideClose = false, children, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed z-50 border-border bg-surface shadow-panel outline-none',
+        'fixed z-50 flex flex-col border-border bg-surface shadow-panel',
         sideClass[side],
         className,
       )}
       {...props}
     >
-      <div className="sticky top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 bg-surface px-4 pt-3">
-        <span />
-        {side === 'bottom' ? (
-          <div className="h-1 w-10 rounded-full bg-text-muted/40" aria-hidden />
-        ) : (
-          <span />
-        )}
-        <DialogPrimitive.Close asChild>
-          <Button variant="secondary" size="sm" className="min-h-11 justify-self-end">
-            Close
-          </Button>
-        </DialogPrimitive.Close>
+      {side === 'bottom' && (
+        <div className="mx-auto mt-3 h-1 w-10 shrink-0 rounded-full bg-text-muted/40" aria-hidden />
+      )}
+      <div className="overflow-y-auto p-4">
+        {!hideClose ? (
+          <div className="mb-2 flex items-center justify-end">
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Close"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-geo border border-border bg-surface-elevated px-3 text-sm font-medium text-text transition hover:border-accent"
+              >
+                Close
+              </button>
+            </SheetClose>
+          </div>
+        ) : null}
+        {children}
       </div>
-      <div className="p-4 pt-3">{children}</div>
     </DialogPrimitive.Content>
   </SheetPortal>
 ));

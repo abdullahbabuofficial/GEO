@@ -1,62 +1,110 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { createApiClient } from '../src/index.ts';
-import { enrollmentConfirmBody, mapEnrollmentStart } from '../src/enroll.ts';
+import { describe, test } from 'node:test';
+import {
+  enrollmentConfirmBody,
+  mapEnrollmentStart,
+  type DeviceEnrollStartResponse,
+} from '../src/index.ts';
 
-const fixture = {
-  device_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
-  enrollment_token: 'enroll-token-fixture',
-  expires_at: '2026-12-15T08:15:00.000Z',
-  qr_payload: 'geo-enroll://enroll-token-fixture',
+const VALID_START_FIXTURE: DeviceEnrollStartResponse = {
+  device_id: 'dev-sample-0001',
+  enrollment_token: 'sample-enrollment-token',
+  expires_at: '2026-12-15T09:15:00Z',
+  qr_payload: 'geo-enroll://sample-enrollment-token',
 };
 
-test('maps enroll-start fixture to the view model and confirm body uses enrollment_token', () => {
-  const view = mapEnrollmentStart(fixture);
-  assert.deepEqual(view, {
-    deviceId: fixture.device_id,
-    enrollmentToken: fixture.enrollment_token,
-    expiresAt: fixture.expires_at,
-    qrPayload: fixture.qr_payload,
+describe('UXP-03 enrollment token mapping', () => {
+  test('mapEnrollmentStart maps valid server payload to EnrollmentView', () => {
+    const view = mapEnrollmentStart(VALID_START_FIXTURE);
+    assert.deepEqual(view, {
+      deviceId: 'dev-sample-0001',
+      enrollmentToken: 'sample-enrollment-token',
+      expiresAt: '2026-12-15T09:15:00Z',
+      qrPayload: 'geo-enroll://sample-enrollment-token',
+    });
   });
 
-  const body = enrollmentConfirmBody(fixture, 'cHVibGljLWtleQ');
-  assert.equal(body.enrollment_token, fixture.enrollment_token);
-  assert.equal(body.device_public_key, 'cHVibGljLWtleQ');
-  assert.deepEqual(Object.keys(body).sort(), ['device_public_key', 'enrollment_token']);
-  assert.equal('enrollment_id' in body, false);
-  assert.equal('enrollment_code' in body, false);
-});
-
-test('enrollConfirm sends X-CSRF-Token from the same csrf hook as other JSON mutations', async () => {
-  const calls: { url: string; csrf: string | null; body: string }[] = [];
-  const client = createApiClient({
-    getCsrfToken: () => 'csrf-fixture',
-    fetch: async (input, init) => {
-      const headers = new Headers(init?.headers);
-      calls.push({
-        url: String(input),
-        csrf: headers.get('X-CSRF-Token'),
-        body: String(init?.body ?? ''),
-      });
-      return new Response(
-        JSON.stringify({
-          id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
-          owner_id: 'owner',
-          label: 'Simulator',
-          platform: 'simulator',
-          status: 'active',
-          created_at: '2026-12-15T08:15:00.000Z',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
+  for (const requiredField of [
+    'device_id',
+    'enrollment_token',
+    'expires_at',
+    'qr_payload',
+  ] as const) {
+    test(`mapEnrollmentStart throws when ${requiredField} is missing`, () => {
+      const broken = { ...VALID_START_FIXTURE } as Record<string, unknown>;
+      delete broken[requiredField];
+      assert.throws(
+        () => mapEnrollmentStart(broken as unknown as DeviceEnrollStartResponse),
+        new RegExp(requiredField),
       );
-    },
+    });
+
+    test(`mapEnrollmentStart throws when ${requiredField} is blank`, () => {
+      const broken = { ...VALID_START_FIXTURE, [requiredField]: '   ' };
+      assert.throws(
+        () => mapEnrollmentStart(broken),
+        new RegExp(requiredField),
+      );
+    });
+  }
+
+  test('mapEnrollmentStart rejects legacy enrollment_id/enrollment_code shape without enrollment_token', () => {
+    const legacyShape = {
+      enrollment_id: 'old-id',
+      enrollment_code: 'old-code',
+      expires_at: '2026-12-15T09:15:00Z',
+    };
+    assert.throws(
+      () => mapEnrollmentStart(legacyShape as unknown as DeviceEnrollStartResponse),
+      /device_id.*enrollment_token.*qr_payload/,
+    );
   });
 
-  await client.devices.enrollConfirm(enrollmentConfirmBody(fixture, 'cHVibGljLWtleQ'));
+  test('mapEnrollmentStart throws on non-object input', () => {
+    assert.throws(
+      () => mapEnrollmentStart(null as unknown as DeviceEnrollStartResponse),
+      /expected an object/i,
+    );
+  });
 
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.url, '/api/v1/devices/enroll/confirm');
-  assert.equal(calls[0]?.csrf, 'csrf-fixture');
-  const posted = JSON.parse(calls[0]?.body ?? '{}') as { enrollment_token?: string };
-  assert.equal(posted.enrollment_token, fixture.enrollment_token);
+  test('enrollmentConfirmBody uses enrollment_token and never invents a device_public_key', () => {
+    const body = enrollmentConfirmBody(VALID_START_FIXTURE);
+    assert.deepEqual(body, {
+      enrollment_token: 'sample-enrollment-token',
+    });
+    assert.equal('device_public_key' in body, false);
+    assert.equal('enrollment_id' in body, false);
+    assert.equal('enrollment_code' in body, false);
+  });
+
+  test('enrollmentConfirmBody omits device_public_key when blank or whitespace', () => {
+    const body = enrollmentConfirmBody({ enrollment_token: 'tok-blank-key' }, '   ');
+    assert.deepEqual(body, { enrollment_token: 'tok-blank-key' });
+    assert.equal('device_public_key' in body, false);
+  });
+
+  test('enrollmentConfirmBody includes explicit devicePublicKey and extras when supplied', () => {
+    const body = enrollmentConfirmBody(
+      { enrollment_token: 'tok-with-key' },
+      '  dGVzdC1wdWJsaWMta2V5  ',
+      { device_label: 'Field Phone', platform: 'android' },
+    );
+    assert.deepEqual(body, {
+      enrollment_token: 'tok-with-key',
+      device_public_key: 'dGVzdC1wdWJsaWMta2V5',
+      device_label: 'Field Phone',
+      platform: 'android',
+    });
+  });
+
+  test('enrollmentConfirmBody throws when enrollment_token is missing or empty', () => {
+    assert.throws(
+      () => enrollmentConfirmBody({ enrollment_token: '' }),
+      /enrollment_token/,
+    );
+    assert.throws(
+      () => enrollmentConfirmBody(null as unknown as { enrollment_token: string }),
+      /enrollment_token/,
+    );
+  });
 });

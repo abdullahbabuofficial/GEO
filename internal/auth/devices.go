@@ -30,11 +30,12 @@ type EnrollConfirmRequest struct {
 	Platform        string `json:"platform,omitempty"`
 }
 
-// EnrollConfirmResult is returned once with the plaintext device credential.
+// EnrollConfirmResult is returned once with the plaintext device credential and HMAC ingest secret.
 type EnrollConfirmResult struct {
-	DeviceID    string `json:"device_id"`
-	DeviceToken string `json:"device_token"`
-	Device      Device `json:"-"`
+	DeviceID     string `json:"device_id"`
+	DeviceToken  string `json:"device_token"`
+	IngestSecret string `json:"ingest_secret"`
+	Device       Device `json:"-"`
 }
 
 const enrollTTL = 15 * time.Minute
@@ -78,8 +79,8 @@ func (s *Service) StartEnrollment(ctx context.Context, ownerID string, req Enrol
 	}, nil
 }
 
-// ConfirmEnrollment binds a device public key, issues a one-time device token,
-// and activates the device. The plaintext token is returned only once.
+// ConfirmEnrollment binds a device public key (if provided), issues a one-time 32-byte
+// device credential / HMAC ingest secret, and activates the device. The plaintext secret is returned only once.
 func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmRequest) (*EnrollConfirmResult, error) {
 	if req.EnrollmentToken == "" {
 		return nil, ErrInvalidEnrollment
@@ -95,14 +96,23 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmReques
 	if d.EnrollmentTokenExp != nil && time.Now().UTC().After(*d.EnrollmentTokenExp) {
 		return nil, ErrInvalidEnrollment
 	}
-	pub, err := DecodeB64(req.DevicePublicKey)
-	if err != nil || len(pub) == 0 {
-		pub, _ = RandomBytes(32)
+
+	var pub []byte
+	if req.DevicePublicKey != "" {
+		decoded, err := DecodeB64(req.DevicePublicKey)
+		if err != nil || len(decoded) == 0 {
+			return nil, ErrInvalidEnrollment
+		}
+		pub = decoded
 	}
-	tokenPlain, tokenHash, err := NewSessionToken()
+
+	ingestSecret, err := RandomBytes(32)
 	if err != nil {
 		return nil, err
 	}
+	tokenPlain := EncodeB64(ingestSecret)
+	tokenHash := HashToken(tokenPlain)
+
 	if req.DeviceLabel != "" {
 		d.Label = req.DeviceLabel
 	}
@@ -111,6 +121,7 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmReques
 	}
 	d.DevicePublicKey = pub
 	d.DeviceTokenHash = tokenHash
+	d.IngestSecret = ingestSecret
 	d.Status = DeviceActive
 	d.EnrollmentSecretHash = nil
 	d.EnrollmentTokenExp = nil
@@ -118,9 +129,10 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, req EnrollConfirmReques
 		return nil, err
 	}
 	return &EnrollConfirmResult{
-		DeviceID:    d.ID,
-		DeviceToken: tokenPlain,
-		Device:      *d,
+		DeviceID:     d.ID,
+		DeviceToken:  tokenPlain,
+		IngestSecret: tokenPlain,
+		Device:       *d,
 	}, nil
 }
 
@@ -141,7 +153,7 @@ func (s *Service) GetDevice(ctx context.Context, ownerID, deviceID string) (*Dev
 	return d, nil
 }
 
-// RevokeDevice marks a device revoked.
+// RevokeDevice marks a device revoked and wipes its enrollment and ingest secrets.
 func (s *Service) RevokeDevice(ctx context.Context, ownerID, deviceID string) (*Device, error) {
 	d, err := s.GetDevice(ctx, ownerID, deviceID)
 	if err != nil {
@@ -154,6 +166,9 @@ func (s *Service) RevokeDevice(ctx context.Context, ownerID, deviceID string) (*
 	d.Status = DeviceRevoked
 	d.RevokedAt = &now
 	d.EnrollmentSecretHash = nil
+	d.EnrollmentTokenExp = nil
+	d.IngestSecret = nil
+	d.DeviceTokenHash = nil
 	if err := s.Store.UpdateDevice(ctx, *d); err != nil {
 		return nil, err
 	}

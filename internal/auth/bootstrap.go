@@ -1,12 +1,15 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 )
 
@@ -81,15 +84,55 @@ func splitCSV(s string) []string {
 	return parts
 }
 
+func (s *Service) validateBootstrapToken(token string) error {
+	// Empty bootstrap token is never valid. In production, require minimum entropy length.
+	if s.BootstrapToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.BootstrapToken)) != 1 {
+		return ErrInvalidBootstrap
+	}
+	if isProductionEnv() && len(s.BootstrapToken) < 16 {
+		return ErrInvalidBootstrap
+	}
+	return nil
+}
+
 // SetupRequest is the one-time owner bootstrap payload.
+// It requires a valid bootstrap token and a cryptographically verified WebAuthn attestation
+// tied to a CeremonyBootstrap ceremony created by BeginBootstrap.
 type SetupRequest struct {
-	BootstrapToken string         `json:"bootstrap_token"`
-	DisplayName    string         `json:"display_name"`
-	Attestation    map[string]any `json:"attestation"`
-	// Optional scaffold attestation fields (accepted without full WebAuthn verify).
-	CredentialID string `json:"credential_id"`
-	PublicKey    string `json:"public_key"`
-	FriendlyName string `json:"friendly_name"`
+	BootstrapToken string          `json:"bootstrap_token"`
+	CeremonyID     string          `json:"ceremony_id"`
+	DisplayName    string          `json:"display_name"`
+	Attestation    json.RawMessage `json:"attestation"`
+	FriendlyName   string          `json:"friendly_name"`
+}
+
+// UnmarshalJSON accepts both snake_case and camelCase field names for ceremony_id / friendly_name.
+func (r *SetupRequest) UnmarshalJSON(data []byte) error {
+	type alias struct {
+		BootstrapToken string          `json:"bootstrap_token"`
+		CeremonyID     string          `json:"ceremony_id"`
+		CeremonyIDAlt  string          `json:"ceremonyId"`
+		DisplayName    string          `json:"display_name"`
+		Attestation    json.RawMessage `json:"attestation"`
+		FriendlyName   string          `json:"friendly_name"`
+		FriendlyAlt    string          `json:"friendlyName"`
+	}
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	r.BootstrapToken = a.BootstrapToken
+	r.CeremonyID = a.CeremonyID
+	if r.CeremonyID == "" {
+		r.CeremonyID = a.CeremonyIDAlt
+	}
+	r.DisplayName = a.DisplayName
+	r.Attestation = a.Attestation
+	r.FriendlyName = a.FriendlyName
+	if r.FriendlyName == "" {
+		r.FriendlyName = a.FriendlyAlt
+	}
+	return nil
 }
 
 // SetupResult is returned after successful bootstrap.
@@ -119,8 +162,29 @@ func (s *Service) Status(ctx context.Context) (SetupStatus, error) {
 	}, nil
 }
 
-// Bootstrap creates the single owner, stores a scaffold credential, recovery codes,
-// marks setup permanently completed, and issues a session.
+// BeginBootstrap starts the one-time WebAuthn passkey registration ceremony for owner bootstrap.
+func (s *Service) BeginBootstrap(ctx context.Context, bootstrapToken, displayName string) (*PublicKeyCredentialCreationOptions, error) {
+	st, err := s.Store.GetSetupState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if st.Completed {
+		return nil, ErrAlreadySetup
+	}
+	if err := s.validateBootstrapToken(bootstrapToken); err != nil {
+		return nil, err
+	}
+	if displayName == "" {
+		displayName = "Owner"
+	}
+	prospectiveOwnerID := uuid.NewString()
+	// Leave Ceremony.OwnerID empty (NULL in SQL) because the owner row does not exist yet;
+	// the prospective owner UUID is cryptographically bound inside webauthn.SessionData.UserID.
+	return s.beginCreationCeremony(ctx, CeremonyBootstrap, "", prospectiveOwnerID, displayName, nil)
+}
+
+// Bootstrap verifies the bootstrap token and WebAuthn attestation, creates the single owner,
+// stores the verified credential and recovery codes, permanently marks setup completed, and issues a session.
 func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult, error) {
 	st, err := s.Store.GetSetupState(ctx)
 	if err != nil {
@@ -129,26 +193,50 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 	if st.Completed {
 		return nil, ErrAlreadySetup
 	}
-	// Empty bootstrap token is never valid. In production, refuse even mismatched
-	// attempts the same way so setup cannot be left open without a configured secret.
-	if s.BootstrapToken == "" || subtle.ConstantTimeCompare([]byte(req.BootstrapToken), []byte(s.BootstrapToken)) != 1 {
-		return nil, ErrInvalidBootstrap
+	if err := s.validateBootstrapToken(req.BootstrapToken); err != nil {
+		return nil, err
 	}
-	if isProductionEnv() && len(s.BootstrapToken) < 16 {
-		return nil, ErrInvalidBootstrap
+	if req.CeremonyID == "" || len(bytes.TrimSpace(req.Attestation)) == 0 {
+		return nil, ErrUnauthorized
 	}
+
+	c, err := s.Store.TakeCeremony(ctx, req.CeremonyID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != CeremonyBootstrap {
+		return nil, ErrCeremonyExpired
+	}
+
+	var sessionData webauthn.SessionData
+	if err := json.Unmarshal(c.SessionData, &sessionData); err != nil || len(sessionData.UserID) == 0 {
+		return nil, ErrUnauthorized
+	}
+	ownerID := string(sessionData.UserID)
+	if _, err := uuid.Parse(ownerID); err != nil {
+		return nil, ErrUnauthorized
+	}
+
 	if req.DisplayName == "" {
 		req.DisplayName = "Owner"
 	}
+	user := &webauthnUser{
+		id:          sessionData.UserID,
+		name:        req.DisplayName,
+		displayName: req.DisplayName,
+	}
+	waCred, err := s.verifyCreationAttestation(user, c.SessionData, req.Attestation)
+	if err != nil {
+		return nil, err
+	}
 
 	now := time.Now().UTC()
-	ownerID := uuid.NewString()
 	owner := Owner{
 		ID:                   ownerID,
 		DisplayName:          req.DisplayName,
 		CreatedAt:            now,
 		UpdatedAt:            now,
-		BootstrapCompletedAt: &now,
+		BootstrapCompletedAt: nil,
 		ThemePreference:      "system",
 		Settings:             map[string]any{},
 	}
@@ -156,28 +244,24 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 		return nil, err
 	}
 
-	credID := []byte(uuid.NewString())
-	pubKey := []byte("scaffold-public-key")
-	if req.CredentialID != "" {
-		if b, err := DecodeB64(req.CredentialID); err == nil {
-			credID = b
-		}
-	}
-	if req.PublicKey != "" {
-		if b, err := DecodeB64(req.PublicKey); err == nil {
-			pubKey = b
-		}
-	}
 	friendly := req.FriendlyName
 	if friendly == "" {
 		friendly = "Primary passkey"
 	}
+	attType := waCred.AttestationType
+	if attType == "" {
+		attType = "none"
+	}
 	cred := Credential{
 		ID:              uuid.NewString(),
 		OwnerID:         ownerID,
-		CredentialID:    credID,
-		PublicKey:       pubKey,
-		AttestationType: "none",
+		CredentialID:    cloneBytes(waCred.ID),
+		PublicKey:       cloneBytes(waCred.PublicKey),
+		AttestationType: attType,
+		AAGUID:          cloneBytes(waCred.Authenticator.AAGUID),
+		SignCount:       waCred.Authenticator.SignCount,
+		BackupEligible:  waCred.Flags.BackupEligible,
+		BackupState:     waCred.Flags.BackupState,
 		FriendlyName:    friendly,
 		CreatedAt:       now,
 	}
@@ -216,7 +300,7 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 		return nil, err
 	}
 	sessID := uuid.NewString()
-	expires := now.Add(s.SessionTTL)
+	expires := now.Add(s.sessionTTL())
 	sess := Session{
 		ID:               sessID,
 		OwnerID:          ownerID,
