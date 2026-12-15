@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -247,9 +248,24 @@ func validateCoordinates(lat, lon float64) bool {
 	return true
 }
 
+const (
+	redisIngestPointsPrefix = "metrics:ingest_points:"
+	redisIngestBucketTTL    = 70 * time.Minute
+)
+
 func (g *Gateway) recordPointMetric(kind, result string) {
 	if g.Metrics != nil {
 		g.Metrics.IngestPointsTotal.WithLabelValues(g.Metrics.Service, kind, result).Inc()
+	}
+	if result == "accepted" && g.Redis != nil {
+		bucket := time.Now().UTC().Unix() / 60
+		key := redisIngestPointsPrefix + strconv.FormatInt(bucket, 10)
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		pipe := g.Redis.Pipeline()
+		pipe.Incr(ctx, key)
+		pipe.Expire(ctx, key, redisIngestBucketTTL)
+		_, _ = pipe.Exec(ctx)
+		cancel()
 	}
 }
 

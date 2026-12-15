@@ -175,7 +175,7 @@ export function EnrollPage() {
                 <QrCodeSvg
                   value={enrollment.view.qrPayload}
                   size={192}
-                  label="Enrollment QR code"
+                  label="Device enrollment QR code"
                   className="block h-48 w-48"
                 />
               </div>

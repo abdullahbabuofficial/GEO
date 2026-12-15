@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/internal/observability"
@@ -23,6 +24,8 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 		api.RecoveryLimiter = middleware.DefaultRecoveryLimiter()
 	}
 
+	idempotency := middleware.Idempotency(api.Redis, 24*time.Hour)
+
 	r := chi.NewRouter()
 	r.Use(middleware.TrustedRealIP)
 	r.Use(chimw.Recoverer)
@@ -35,6 +38,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 		AllowedOrigins:   authSvc.RPOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-CSRF", "X-Request-ID", "X-GEO-Bootstrap-Token", "Idempotency-Key"},
+		ExposedHeaders:   []string{"X-Idempotency-Replayed"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
@@ -75,7 +79,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Get("/", api.ListAuthSessions)
 			r.Delete("/{id}", api.RevokeAuthSession)
 			r.Post("/rotate", api.RotateSession)
-			r.Post("/start", api.StartTrackingSession)
+			r.With(idempotency).Post("/start", api.StartTrackingSession)
 			r.Post("/pause", api.PauseTrackingSession)
 			r.Post("/stop", api.StopTrackingSession)
 		})
@@ -84,7 +88,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Post("/enroll/confirm", api.EnrollConfirm)
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.RequireAuth)
-				r.Post("/enroll/start", api.EnrollStart)
+				r.With(idempotency).Post("/enroll/start", api.EnrollStart)
 				r.Get("/", api.ListDevices)
 				r.Get("/{id}", api.GetDevice)
 				r.Post("/{id}/revoke", api.RevokeDevice)
@@ -108,7 +112,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 		r.Route("/geofences", func(r chi.Router) {
 			r.Use(middleware.RequireAuth)
 			r.Get("/", api.ListGeofences)
-			r.Post("/", api.CreateGeofence)
+			r.With(idempotency).Post("/", api.CreateGeofence)
 			r.Get("/{id}", api.GetGeofence)
 			r.Patch("/{id}", api.UpdateGeofence)
 			r.Delete("/{id}", api.DeleteGeofence)
@@ -117,7 +121,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 		r.Route("/trips", func(r chi.Router) {
 			r.Use(middleware.RequireAuth)
 			r.Get("/", api.ListTrips)
-			r.Post("/", api.CreateTrip)
+			r.With(idempotency).Post("/", api.CreateTrip)
 			r.Get("/{id}", api.GetTrip)
 			r.Patch("/{id}", api.UpdateTrip)
 			r.Get("/{id}/points", api.TripPoints)
@@ -146,6 +150,8 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 			r.Get("/health", api.AdminHealth)
 			r.Get("/carriers", api.AdminCarriers)
 			r.Get("/subscriptions", api.AdminSubscriptions)
+			r.With(idempotency).Post("/subscriptions", api.CreateAdminSubscription)
+			r.Delete("/subscriptions/{id}", api.DeleteAdminSubscription)
 			r.Get("/events", api.AdminEvents)
 			r.Get("/metrics", api.AdminMetrics)
 			r.Get("/audit", api.AdminAudit)

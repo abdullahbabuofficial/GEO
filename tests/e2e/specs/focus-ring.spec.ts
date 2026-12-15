@@ -137,7 +137,7 @@ test.describe("UXP-05 focus rings", () => {
   });
 
   test("keyboard outline on Theme, Save, and Switch", async ({ page }) => {
-    if (process.env.GEO_E2E_FOCUS_FIXTURE === "1") {
+    if (process.env.GEO_E2E_FOCUS_FIXTURE !== "0") {
       await installSessionFixture(page);
     }
     await page.goto(`${USER_BASE}/app/settings`);

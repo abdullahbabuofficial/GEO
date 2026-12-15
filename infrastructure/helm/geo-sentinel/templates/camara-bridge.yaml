@@ -47,6 +47,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.redis.existingSecret }}
                   key: {{ .Values.redis.redisUrlSecretKey | default "redis-url" }}
+            - name: GEO_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.adminAuth.existingSecret | default "geo-sentinel-admin" }}
+                  key: {{ .Values.adminAuth.tokenSecretKey | default "admin-token" }}
+                  optional: true
             {{- range $k, $v := .Values.camaraBridge.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}

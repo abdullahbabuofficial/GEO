@@ -5,6 +5,12 @@
 #   docker build -f infrastructure/docker/Dockerfile.golang \
 #     --build-arg SERVICE=camara --build-arg PACKAGE=./simulators/camara \
 #     -t geo-sentinel/camara-simulator .
+#   docker build -f infrastructure/docker/Dockerfile.golang \
+#     --build-arg SERVICE=migrate --build-arg PACKAGE=./scripts/migrate.go \
+#     -t geo-sentinel/migrate .
+#   docker build -f infrastructure/docker/Dockerfile.golang \
+#     --build-arg SERVICE=retention --build-arg PACKAGE=./scripts/retention.go \
+#     -t geo-sentinel/retention .
 
 ARG GO_VERSION=1.26.12
 

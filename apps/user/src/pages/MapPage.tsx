@@ -698,7 +698,7 @@ export function MapPage() {
         {/* Named keyboard-accessible map controls in tab order */}
         <div
           role="group"
-          aria-label="Map tools"
+          aria-label="Map controls"
           className={
             mapSheetOpen
               ? 'pointer-events-none absolute bottom-3 right-3 z-10 flex flex-col gap-2 lg:right-[23rem]'

@@ -11,8 +11,14 @@ import {
   parseLiveSocketMessage,
   readCsrfCookie,
   resolveLiveWebSocketURL,
+  type AdminBackupsResponse,
+  type AdminCarrierEvent,
+  type AdminCarriers,
+  type AdminConfigResponse,
   type AdminHealth,
   type AdminHealthComponent,
+  type AdminMetrics,
+  type AdminSubscription,
   type WebAuthnAssertionPayload,
 } from '../src/index.ts';
 
@@ -489,3 +495,156 @@ describe('UXP-10 live WebSocket frame parsing & URL resolution', () => {
     }
   });
 });
+
+describe('W4-B live admin endpoints & CSRF mutations', () => {
+  test('admin.createSubscription sends POST with X-CSRF-Token and parses 201 AdminSubscription', async () => {
+    const created: AdminSubscription = {
+      id: 'sub-1',
+      device_id: 'dev-1',
+      provider: 'simulator',
+      external_id: 'ext-1',
+      event_type: 'org.camaraproject.geofencing.v0.area-entered',
+      status: 'active',
+      callback_url: 'https://example.invalid/webhooks/camara',
+      simulated: true,
+      created_at: '2026-12-15T09:00:00Z',
+      updated_at: '2026-12-15T09:00:00Z',
+    };
+    const { stubFetch, calls } = makeStubFetch(created, 201);
+    const client = createApiClient({
+      fetch: stubFetch,
+      getCsrfToken: () => 'csrf-admin-test',
+    });
+
+    const result = await client.admin.createSubscription({
+      device_id: 'dev-1',
+      event_type: 'org.camaraproject.geofencing.v0.area-entered',
+      callback_url: 'https://example.invalid/webhooks/camara',
+    });
+
+    assert.deepEqual(result, created);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/v1/admin/subscriptions');
+    assert.equal(calls[0].credentials, 'include');
+    assert.equal(calls[0].headers.get('X-CSRF-Token'), 'csrf-admin-test');
+    assert.ok(calls[0].headers.get('Idempotency-Key'));
+    assert.deepEqual(JSON.parse(calls[0].body ?? '{}'), {
+      device_id: 'dev-1',
+      event_type: 'org.camaraproject.geofencing.v0.area-entered',
+      callback_url: 'https://example.invalid/webhooks/camara',
+    });
+  });
+
+  test('admin.deleteSubscription sends DELETE with X-CSRF-Token and handles 204', async () => {
+    const { stubFetch, calls } = makeStubFetch(null, 204);
+    const client = createApiClient({
+      fetch: stubFetch,
+      getCsrfToken: () => 'csrf-admin-delete',
+    });
+
+    const res = await client.admin.deleteSubscription('sub-1');
+    assert.equal(res, undefined);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'DELETE');
+    assert.equal(calls[0].url, '/api/v1/admin/subscriptions/sub-1');
+    assert.equal(calls[0].credentials, 'include');
+    assert.equal(calls[0].headers.get('X-CSRF-Token'), 'csrf-admin-delete');
+  });
+
+  test('admin.subscriptions and admin.events parse live contracts cleanly', async () => {
+    const sub: AdminSubscription = {
+      id: 'sub-2',
+      device_id: null,
+      provider: 'simulator',
+      external_id: null,
+      event_type: 'org.camaraproject.geofencing.v0.area-left',
+      status: 'active',
+      callback_url: null,
+      simulated: true,
+      created_at: '2026-12-15T09:05:00Z',
+    };
+    const { stubFetch: subFetch } = makeStubFetch({ subscriptions: [sub] });
+    const subClient = createApiClient({ fetch: subFetch });
+    const subRes = await subClient.admin.subscriptions();
+    assert.deepEqual(subRes.subscriptions, [sub]);
+
+    const evt: AdminCarrierEvent = {
+      id: 'ev-row-1',
+      event_id: 'evt-1',
+      provider: 'simulator',
+      event_type: 'org.camaraproject.geofencing.v0.area-entered',
+      device_id: 'dev-1',
+      simulated: true,
+      accepted: false,
+      reason: 'consent_denied',
+      observed_at: '2026-12-15T09:10:00Z',
+      created_at: '2026-12-15T09:10:01Z',
+    };
+    const { stubFetch: evtFetch, calls: evtCalls } = makeStubFetch({ events: [evt] });
+    const evtClient = createApiClient({ fetch: evtFetch });
+    const evtRes = await evtClient.admin.events();
+    assert.deepEqual(evtRes.events, [evt]);
+    assert.equal(evtCalls[0].url, '/api/v1/admin/events');
+    assert.equal(evtCalls[0].headers.has('X-CSRF-Token'), false);
+  });
+
+  test('admin.metrics, admin.backups, admin.config, and admin.carriers parse cleanly', async () => {
+    const metricsPayload: AdminMetrics = {
+      window_start: '2026-12-15T08:00:00Z',
+      window_end: '2026-12-15T09:00:00Z',
+      ingest_points_per_sec: 1.5,
+      live_ws_clients: 2,
+      live_devices_active: 1,
+      enrolled_devices_total: 3,
+      active_trips_total: 1,
+      alert_rate_per_hour: 4,
+      webhook_events_accepted: 10,
+      webhook_failures: 0,
+      uptime_seconds: 3660,
+    };
+    const metricsRes = await createApiClient({ fetch: makeStubFetch(metricsPayload).stubFetch }).admin.metrics();
+    assert.deepEqual(metricsRes, metricsPayload);
+
+    const backupsPayload: AdminBackupsResponse = {
+      backup_dir_configured: true,
+      retention_days: 7,
+      backups: [
+        {
+          name: 'geo-2026-12-15.dump.age',
+          size_bytes: 1048576,
+          modified_at: '2026-12-15T02:00:00Z',
+        },
+      ],
+    };
+    const backupsRes = await createApiClient({ fetch: makeStubFetch(backupsPayload).stubFetch }).admin.backups();
+    assert.deepEqual(backupsRes, backupsPayload);
+
+    const configPayload: AdminConfigResponse = {
+      live_location_ttl_seconds: 90,
+      trip_retention_days: 7,
+      audit_retention_days: 90,
+      backup_retention_days: 7,
+      camara_mode: 'simulator',
+      field_encryption_configured: false,
+      field_encryption_active: false,
+      secrets_configured: {
+        GEO_OWNER_BOOTSTRAP_TOKEN: true,
+        CAMARA_WEBHOOK_SECRET: false,
+      },
+    };
+    const configRes = await createApiClient({ fetch: makeStubFetch(configPayload).stubFetch }).admin.config();
+    assert.deepEqual(configRes, configPayload);
+
+    const carriersPayload: AdminCarriers = {
+      mode: 'simulator',
+      label_policy: 'Simulated vs Provider labeling is mandatory',
+      upstream_status: 'ok',
+      simulated: true,
+      checked_at: '2026-12-15T09:15:00Z',
+    };
+    const carriersRes = await createApiClient({ fetch: makeStubFetch(carriersPayload).stubFetch }).admin.carriers();
+    assert.deepEqual(carriersRes, carriersPayload);
+  });
+});
+

@@ -159,9 +159,42 @@ What was wrong, and whether the frontend majors caused it:
 
 Compose `make soak` is still not run. Docker is not available here.
 
+## Merge of develop @ 40ab971 (#55)
+
+Merged `40ab971` with a merge commit. #55 did not implement the WebAuthn, ceremony, credential, proxy, or pooled-GUC checks. Its new handler transactions set `app.current_owner_id` with `set_config(..., true)`, which is transaction-local and stays beside the pool `AfterRelease` reset.
+
+| # | Item | Overlap with #55 |
+|---|---|---|
+| 1 | `crossOrigin: true` rejected | kept-from-branch |
+| 2 | Weak fmt=none keys rejected | kept-from-branch |
+| 3 | Ceremony cap, per-IP budget, bounded rate map | kept-from-branch |
+| 4 | Proxy hostname, fail closed | kept-from-branch |
+| 5 | Sign-count compare-and-set | kept-from-branch |
+| 6 | Duplicate credential is 409 and does not replace the key | kept-from-branch. #55 still had `ON CONFLICT DO UPDATE` |
+| 7 | Startup ping and superuser / BYPASSRLS exit | kept-from-branch. #55 also checks `rolsuper` in the retention job and CI |
+| 8 | Database errors return 503, not 401 | kept-from-branch |
+| 9 | Recovery 429 | already-in-#55 |
+| 10 | Form CSRF without the header | already-in-#55 |
+| 11 | Login and step-up need a real assertion | already-in-#55 |
+| 11 audit | Down migrations 011 and 012 | kept-from-branch. #55 had no `.down.sql` |
+| 12 | Pooled owner GUC does not leak | kept-from-branch. #55's `set_config(..., true)` is the in-transaction half |
+| 15 | Empty `REDIS_URL` fails closed in production | kept-from-branch |
+| — | CORS on 503 | already-in-#55 |
+| — | Geofence cache ordering | already-in-#55. DB reads stay authoritative |
+
+#55's enrollment spec is the one that runs. It stubs the API and checks the SVG QR, the copy status, axe, and that `device_public_key` is not sent. The map group name in that spec is "Map controls", so the page uses that name. The user preview proxies `/api` and is served with `GEO_BASE=/app/` so `/app/manifest.webmanifest` is JSON.
+
+Re-gate on the merged tree: gofmt, vet, build, and `go test -race -count=1 ./...` passed with live `geo_app` and Redis. OpenAPI passed. Migrations up, down 012, down 011, and up again passed on `geo_sentinel_merge`. `seed_dev.sql` is now `database/fixtures/seed_dev.sql` and loaded. FORCE RLS is on the same 15 tables. `geo_app` is not superuser or BYPASSRLS. govulncheck reported no vulnerabilities. pnpm audit reported no vulnerabilities. Frontend typecheck, lint, package tests, and build passed. Playwright `GEO_E2E_LIVE=1`: **333 passed, 0 failed, 21 skipped**. Postgres then Redis stop/start: both `/readyz` endpoints returned 503, then 200.
+
+The 21 skips are viewport filters only:
+
+- Enrollment token, 6 skips (2 tests × 320, 375, and 1920).
+- Focus rings, 6 skips (2 tests × those widths).
+- Light contrast, 9 skips (3 tests × those widths).
+
 ## Verdict
 
-**GO to merge this PR into `develop`.** The audit gaps, the dependency re-gate, and the live Playwright suite are green: 294 passed, 0 failed. The 18 skips are the viewport filters above.
+**GO to merge this PR into `develop`** once GitHub Actions on the merge commit is green. The #55 overlap is recorded above, and the re-gate passed locally.
 
 **NO-GO for a production release** until a Compose soak has run. Docker is not available in this environment.
 

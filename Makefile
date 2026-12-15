@@ -1,4 +1,4 @@
-.PHONY: bootstrap bootstrap-owner dev migrate simulate soak test e2e security verify fmt lint tidy versions help
+.PHONY: bootstrap bootstrap-owner dev migrate retention-purge simulate soak test e2e security verify fmt lint tidy versions help
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 # Prefer pinned Go 1.26.12; allow toolchain download when host go is older.
@@ -27,6 +27,7 @@ help:
 	@echo "  make bootstrap-owner Generate one-time owner bootstrap token"
 	@echo "  make dev             Start local stack (add --profile tls for nginx)"
 	@echo "  make migrate         Apply database migrations"
+	@echo "  make retention-purge Run least-privilege DB retention purge (geo_maintenance)"
 	@echo "  make soak            Start deps+services (no TLS), migrate, curl healthz, run soak script"
 	@echo "  make simulate        Start device + CAMARA simulators"
 	@echo "  make test            Unit and integration tests"
@@ -69,6 +70,12 @@ migrate:
 	@set -a; . $(ENV_FILE); set +a; \
 	  MIGRATE_DSN="$${MIGRATE_DATABASE_URL:-postgres://$${POSTGRES_USER:-geo}:$${POSTGRES_PASSWORD:-geo_dev_change_me}@$${POSTGRES_HOST:-127.0.0.1}:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-geo_sentinel}?sslmode=disable}"; \
 	  DATABASE_URL="$$MIGRATE_DSN" $(GO) run ./scripts/migrate.go up
+
+retention-purge:
+	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
+	@set -a; . $(ENV_FILE); set +a; \
+	  MAINT_DSN="$${MAINTENANCE_DATABASE_URL:-postgres://geo_maintenance:$${POSTGRES_MAINTENANCE_PASSWORD:-geo_maint_dev_change_me}@$${POSTGRES_HOST:-127.0.0.1}:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-geo_sentinel}?sslmode=disable}"; \
+	  MAINTENANCE_DATABASE_URL="$$MAINT_DSN" $(GO) run ./scripts/retention.go $(RETENTION_ARGS)
 
 simulate:
 	$(COMPOSE_SOAK) up --build camara-simulator device-simulator

@@ -14,7 +14,7 @@ info:
     **Security**
     - Cookie session (`geo_session` or `__Host-geo_session` in HTTPS production) after WebAuthn.
     - CSRF double-submit on browser mutations (`X-CSRF-Token` + `geo_csrf` cookie).
-    - `Idempotency-Key` is accepted by CORS on mutations and reserved for future server-side deduplication (HTTP mutations are not yet server-side deduplicated; carrier webhooks deduplicate on CloudEvent `id`).
+    - `Idempotency-Key` is enforced server-side with 24-hour replay (`X-Idempotency-Replayed: true`) and `409 idempotency_conflict` on payload mismatch for creation mutations (`POST /api/v1/geofences`, `POST /api/v1/trips`, `POST /api/v1/devices/enroll/start`, `POST /api/v1/sessions/start`, `POST /api/v1/admin/subscriptions`); carrier webhooks deduplicate on CloudEvent `id`.
     - Admin routes require fresh FIDO2 step-up (`step_up_required` if missing).
   license:
     name: Proprietary
@@ -705,6 +705,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/devices/enroll/confirm:
     post:
@@ -880,6 +882,8 @@ paths:
           $ref: "#/components/responses/ConsentDenied"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/sessions/pause:
     post:
@@ -1081,6 +1085,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/geofences/{geofenceId}:
     parameters:
@@ -1217,8 +1223,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Trip"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsentDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/trips/{tripId}:
     parameters:
@@ -1582,6 +1596,9 @@ paths:
       tags: [Admin]
       operationId: adminCreateSubscription
       summary: Create CAMARA subscription
+      description: |
+        Creates a CAMARA subscription for the owner. Forces `simulated: true` whenever
+        `CAMARA_MODE != "provider"`. Supports server-side `Idempotency-Key` replay (24h).
       security:
         - sessionCookie: []
       parameters:
@@ -1600,10 +1617,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CamaraSubscription"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/StepUpRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/subscriptions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteSubscription
+      summary: Delete a CAMARA subscription
+      description: |
+        Deletes or marks deleted the specified CAMARA subscription and appends an
+        `admin.subscription_deleted` audit event.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Subscription deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StepUpRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/v1/admin/events:
     get:
@@ -1617,11 +1670,11 @@ paths:
           in: query
           schema:
             type: integer
-            default: 50
+            default: 100
             maximum: 200
       responses:
         "200":
-          description: Redacted event feed
+          description: Redacted event feed (never includes raw MSISDN or coordinates)
           content:
             application/json:
               schema:
@@ -1700,8 +1753,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [backups]
+                required: [backup_dir_configured, retention_days, backups]
                 properties:
+                  backup_dir_configured:
+                    type: boolean
+                    description: True when GEO_BACKUP_DIR is configured on the server.
+                  readable:
+                    type: boolean
+                    description: False when GEO_BACKUP_DIR is configured but not readable.
+                  retention_days:
+                    type: integer
+                    default: 7
                   backups:
                     type: array
                     items:
@@ -1842,12 +1904,17 @@ components:
       in: header
       required: false
       description: |
-        Optional client-supplied idempotency key. Currently accepted by CORS and reserved for future
-        server-side deduplication; HTTP mutations are not yet server-side deduplicated on this header
-        (carrier webhooks deduplicate on CloudEvent `id`).
+        Optional client-supplied idempotency key (max 128 characters, no control characters).
+        Enforced server-side with a 24-hour TTL scoped by `(owner, method, path, key)` on
+        creation mutations (`POST /api/v1/geofences`, `POST /api/v1/trips`,
+        `POST /api/v1/devices/enroll/start`, `POST /api/v1/sessions/start`,
+        `POST /api/v1/admin/subscriptions`). Replaying the same key with an identical request
+        payload returns the cached response with `X-Idempotency-Replayed: true`; reusing the
+        same key with a different payload returns `409` (`idempotency_conflict`). Responses
+        with `5xx` status or `Cache-Control: no-store` are never cached.
       schema:
         type: string
-        minLength: 8
+        minLength: 1
         maxLength: 128
     BootstrapToken:
       name: X-GEO-Bootstrap-Token
@@ -2688,6 +2755,12 @@ components:
           type: number
         altitude_m:
           type: number
+        confidence:
+          type: number
+        source:
+          type: string
+        seq:
+          type: integer
         recorded_at:
           type: string
           format: date-time
@@ -2850,7 +2923,7 @@ components:
 
     AdminCarriers:
       type: object
-      required: [mode, label_policy]
+      required: [mode, label_policy, upstream_status, simulated, checked_at]
       properties:
         mode:
           type: string
@@ -2861,10 +2934,17 @@ components:
         upstream_status:
           type: string
           enum: [ok, degraded, down, unset]
+        simulated:
+          type: boolean
+          description: True when operating in simulated carrier mode rather than a real provider.
+        checked_at:
+          type: string
+          format: date-time
+          description: UTC RFC3339 timestamp of the latest camara-upstream health probe.
 
     CamaraSubscription:
       type: object
-      required: [id, owner_id, device_id, status, mode, created_at, updated_at]
+      required: [id, owner_id, provider, event_type, status, simulated, mode, created_at, updated_at]
       properties:
         id:
           type: string
@@ -2875,13 +2955,20 @@ components:
         device_id:
           type: string
           format: uuid
+        provider:
+          type: string
         external_id:
           type: string
         event_type:
           type: string
         status:
           type: string
-          enum: [active, paused, revoked]
+          enum: [pending, active, suspended, paused, revoked, deleted]
+        callback_url:
+          type: string
+          format: uri
+        simulated:
+          type: boolean
         mode:
           type: string
           enum: [simulator, provider]
@@ -2894,25 +2981,52 @@ components:
 
     CamaraSubscriptionCreateRequest:
       type: object
-      required: [device_id, event_type]
+      required: [event_type]
       properties:
         device_id:
           type: string
           format: uuid
         event_type:
           type: string
+        callback_url:
+          type: string
+          format: uri
+        provider:
+          type: string
+        simulated:
+          type: boolean
 
     AdminCamaraEvent:
       type: object
-      required: [event_id, received_at, event_type, duplicate]
+      description: Strictly redacted CAMARA evidence event (never includes raw MSISDN or coordinates).
+      required: [id, event_id, provider, event_type, device_id, simulated, accepted, observed_at, created_at]
       properties:
+        id:
+          type: string
+          format: uuid
         event_id:
           type: string
+        provider:
+          type: string
+        event_type:
+          type: string
+        device_id:
+          type: string
+        simulated:
+          type: boolean
+        accepted:
+          type: boolean
+        reason:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
         received_at:
           type: string
           format: date-time
-        event_type:
-          type: string
         subscription_id:
           type: string
           format: uuid
@@ -2924,7 +3038,20 @@ components:
 
     AdminMetrics:
       type: object
-      required: [window_start, window_end]
+      required:
+        [
+          window_start,
+          window_end,
+          ingest_points_per_sec,
+          live_ws_clients,
+          live_devices_active,
+          enrolled_devices_total,
+          active_trips_total,
+          alert_rate_per_hour,
+          webhook_events_accepted,
+          webhook_failures,
+          uptime_seconds,
+        ]
       properties:
         window_start:
           type: string
@@ -2936,9 +3063,19 @@ components:
           type: number
         live_ws_clients:
           type: integer
+        live_devices_active:
+          type: integer
+        enrolled_devices_total:
+          type: integer
+        active_trips_total:
+          type: integer
         alert_rate_per_hour:
           type: number
+        webhook_events_accepted:
+          type: integer
         webhook_failures:
+          type: integer
+        uptime_seconds:
           type: integer
 
     AdminAuditEvent:
@@ -2981,8 +3118,15 @@ components:
 
     BackupObject:
       type: object
-      required: [id, created_at, status, retention_until]
+      required: [name, size_bytes, modified_at]
       properties:
+        name:
+          type: string
+        size_bytes:
+          type: integer
+        modified_at:
+          type: string
+          format: date-time
         id:
           type: string
         created_at:
@@ -2991,8 +3135,6 @@ components:
         status:
           type: string
           enum: [pending, ready, failed, expired]
-        size_bytes:
-          type: integer
         retention_until:
           type: string
           format: date-time

@@ -5,14 +5,15 @@ import (
 	"time"
 )
 
-// ResourceStore is the in-memory backing store for geofences, trips, alerts, and consents.
-// It works without a database; optional pgx dual-write is best-effort when API.DB is set.
+// ResourceStore is the in-memory backing store for geofences, trips, alerts, consents, and subscriptions.
+// Used only when API.DB is nil (unit tests / in-memory dev mode).
 type ResourceStore struct {
 	mu       sync.RWMutex
 	geos     map[string]Geofence
 	trips    map[string]Trip
 	alerts   map[string]Alert
 	consents map[string]Consent // key: ownerID + ":" + purpose
+	subs     map[string]CamaraSubscription
 }
 
 // NewResourceStore creates an empty in-memory resource store.
@@ -22,6 +23,7 @@ func NewResourceStore() *ResourceStore {
 		trips:    map[string]Trip{},
 		alerts:   map[string]Alert{},
 		consents: map[string]Consent{},
+		subs:     map[string]CamaraSubscription{},
 	}
 }
 
@@ -205,4 +207,54 @@ func (s *ResourceStore) SeedAlert(a Alert) {
 		a.CreatedAt = time.Now().UTC()
 	}
 	s.PutAlert(a)
+}
+
+// --- CAMARA Subscriptions ---
+
+func (s *ResourceStore) ListSubscriptions(ownerID string) []CamaraSubscription {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]CamaraSubscription, 0, len(s.subs))
+	for _, sub := range s.subs {
+		if sub.OwnerID == ownerID && sub.Status != "deleted" {
+			out = append(out, sub)
+		}
+	}
+	// Deterministic newest-first ordering matching Postgres ORDER BY created_at DESC.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].CreatedAt.After(out[j-1].CreatedAt); j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+func (s *ResourceStore) PutSubscription(sub CamaraSubscription) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.subs == nil {
+		s.subs = map[string]CamaraSubscription{}
+	}
+	s.subs[sub.ID] = sub
+}
+
+func (s *ResourceStore) GetSubscription(ownerID, id string) (CamaraSubscription, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sub, ok := s.subs[id]
+	if !ok || sub.OwnerID != ownerID || sub.Status == "deleted" {
+		return CamaraSubscription{}, false
+	}
+	return sub, true
+}
+
+func (s *ResourceStore) DeleteSubscription(ownerID, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub, ok := s.subs[id]
+	if !ok || sub.OwnerID != ownerID || sub.Status == "deleted" {
+		return false
+	}
+	delete(s.subs, id)
+	return true
 }

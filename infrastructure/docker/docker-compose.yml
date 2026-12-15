@@ -81,6 +81,7 @@ services:
       CAMARA_BRIDGE_HEALTH_URL: ${CAMARA_BRIDGE_HEALTH_URL:-http://camara-bridge:8082/healthz}
       CAMARA_UPSTREAM_HEALTH_URL: ${CAMARA_UPSTREAM_HEALTH_URL:-http://camara-simulator:8090/healthz}
       CAMARA_MODE: ${CAMARA_MODE:-simulator}
+      GEO_ADMIN_TOKEN: ${GEO_ADMIN_TOKEN:-}
     expose:
       - "8080"
     healthcheck:
