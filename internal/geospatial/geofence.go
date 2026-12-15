@@ -10,10 +10,10 @@ const (
 
 // Geofence is a named spatial region used for enter/exit detection.
 type Geofence struct {
-	ID       string   `json:"id"`
-	Kind     FenceKind `json:"kind"`
-	Circle   *Circle  `json:"circle,omitempty"`
-	Polygon  *Polygon `json:"polygon,omitempty"`
+	ID      string    `json:"id"`
+	Kind    FenceKind `json:"kind"`
+	Circle  *Circle   `json:"circle,omitempty"`
+	Polygon *Polygon  `json:"polygon,omitempty"`
 }
 
 // Contains reports whether p is inside the fence.

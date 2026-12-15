@@ -26,7 +26,9 @@ jobs:
         run: go vet ./...
       - name: gofmt check
         run: |
-          out="$(gofmt -l .)"
+          # Format only packages discovered by the Go toolchain (ignore Dockerfiles etc.)
+          dirs="$(go list -f '{{.Dir}}' ./...)"
+          out="$(echo "$dirs" | xargs -r gofmt -l)"
           if [ -n "$out" ]; then
             echo "gofmt needed on:"
             echo "$out"

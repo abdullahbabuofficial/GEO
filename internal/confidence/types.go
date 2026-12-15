@@ -74,10 +74,10 @@ type Result struct {
 	// Score is 0–100, or nil when Status is Unknown.
 	Score *int `json:"score"`
 
-	Status          Status         `json:"status"`
-	Coverage        float64        `json:"coverage"` // 0–1 fraction of evidence classes present
-	Reasons         []string       `json:"reasons"`
-	Evidence        []EvidenceItem `json:"evidence"`
-	RulesetVersion  string         `json:"ruleset_version"`
-	At              time.Time      `json:"at"`
+	Status         Status         `json:"status"`
+	Coverage       float64        `json:"coverage"` // 0–1 fraction of evidence classes present
+	Reasons        []string       `json:"reasons"`
+	Evidence       []EvidenceItem `json:"evidence"`
+	RulesetVersion string         `json:"ruleset_version"`
+	At             time.Time      `json:"at"`
 }

@@ -11,16 +11,16 @@ import (
 
 // MemoryStore is a concurrency-safe in-memory Store for tests and local fallback.
 type MemoryStore struct {
-	mu          sync.RWMutex
-	setup       SetupState
-	owner       *Owner
-	credentials map[string]Credential // by credential uuid
-	credByBytes map[string]string     // hex(credentialID) -> uuid
-	recovery    []RecoveryCode
-	sessions    map[string]Session // by session id
-	sessByHash  map[string]string  // hex(tokenHash) -> session id
-	ceremonies  map[string]Ceremony
-	devices     map[string]Device
+	mu           sync.RWMutex
+	setup        SetupState
+	owner        *Owner
+	credentials  map[string]Credential // by credential uuid
+	credByBytes  map[string]string     // hex(credentialID) -> uuid
+	recovery     []RecoveryCode
+	sessions     map[string]Session // by session id
+	sessByHash   map[string]string  // hex(tokenHash) -> session id
+	ceremonies   map[string]Ceremony
+	devices      map[string]Device
 	enrollByHash map[string]string // hex(enrollment hash) -> device id
 }
 

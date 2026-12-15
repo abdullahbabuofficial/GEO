@@ -6,13 +6,13 @@ import (
 
 // Owner is the single human account for GEO Sentinel.
 type Owner struct {
-	ID                    string
-	DisplayName           string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-	BootstrapCompletedAt  *time.Time
-	ThemePreference       string
-	Settings              map[string]any
+	ID                   string
+	DisplayName          string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	BootstrapCompletedAt *time.Time
+	ThemePreference      string
+	Settings             map[string]any
 }
 
 // Credential is a stored WebAuthn/FIDO2 credential.

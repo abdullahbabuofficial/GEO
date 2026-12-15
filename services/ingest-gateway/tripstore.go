@@ -8,11 +8,11 @@ import (
 
 // TripPoint is a durable recorded sample. Live-only points must never use this path.
 type TripPoint struct {
-	DeviceID  string    `json:"device_id"`
-	TripID    string    `json:"trip_id"`
-	Lat       float64   `json:"lat"`
-	Lon       float64   `json:"lon"`
-	AccuracyM *float64  `json:"accuracy_m,omitempty"`
+	DeviceID   string    `json:"device_id"`
+	TripID     string    `json:"trip_id"`
+	Lat        float64   `json:"lat"`
+	Lon        float64   `json:"lon"`
+	AccuracyM  *float64  `json:"accuracy_m,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
 	ReceivedAt time.Time `json:"received_at"`
 }

@@ -97,7 +97,7 @@ type SetupResult struct {
 
 // SetupStatus reports whether bootstrap is still available.
 type SetupStatus struct {
-	SetupRequired bool `json:"setup_required"`
+	SetupRequired  bool `json:"setup_required"`
 	SetupCompleted bool `json:"setup_completed"`
 }
 

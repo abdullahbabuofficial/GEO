@@ -263,11 +263,11 @@ func (a *API) AdminHealth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"coreApi":        "ok",
-		"ingestGateway":  "unknown",
-		"camaraBridge":   "unknown",
-		"postgres":       db,
-		"redis":          "unknown",
+		"coreApi":       "ok",
+		"ingestGateway": "unknown",
+		"camaraBridge":  "unknown",
+		"postgres":      db,
+		"redis":         "unknown",
 	})
 }
 

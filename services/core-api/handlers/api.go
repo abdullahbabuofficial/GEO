@@ -12,10 +12,10 @@ import (
 
 // API holds shared dependencies for HTTP handlers.
 type API struct {
-	Auth   *auth.Service
-	Store  auth.Store
-	DB     *pgxpool.Pool
-	Ready  func() error
+	Auth  *auth.Service
+	Store auth.Store
+	DB    *pgxpool.Pool
+	Ready func() error
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

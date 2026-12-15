@@ -10,24 +10,24 @@ import (
 
 // PublicKeyCredentialCreationOptions is a scaffold for WebAuthn registration.
 type PublicKeyCredentialCreationOptions struct {
-	CeremonyID string         `json:"ceremonyId"`
-	Challenge  string         `json:"challenge"`
-	RP         RelyingParty   `json:"rp"`
-	User       WebAuthnUser   `json:"user"`
+	CeremonyID       string            `json:"ceremonyId"`
+	Challenge        string            `json:"challenge"`
+	RP               RelyingParty      `json:"rp"`
+	User             WebAuthnUser      `json:"user"`
 	PubKeyCredParams []PubKeyCredParam `json:"pubKeyCredParams"`
-	Timeout    int64          `json:"timeout"`
-	Attestation string        `json:"attestation"`
+	Timeout          int64             `json:"timeout"`
+	Attestation      string            `json:"attestation"`
 }
 
 // PublicKeyCredentialRequestOptions is a scaffold for WebAuthn assertion.
 type PublicKeyCredentialRequestOptions struct {
-	CeremonyID       string              `json:"ceremonyId"`
-	Challenge        string              `json:"challenge"`
-	Timeout          int64               `json:"timeout"`
-	RPID             string              `json:"rpId"`
-	AllowCredentials []AllowCredential   `json:"allowCredentials,omitempty"`
-	UserVerification string              `json:"userVerification"`
-	StepUp           bool                `json:"stepUp,omitempty"`
+	CeremonyID       string            `json:"ceremonyId"`
+	Challenge        string            `json:"challenge"`
+	Timeout          int64             `json:"timeout"`
+	RPID             string            `json:"rpId"`
+	AllowCredentials []AllowCredential `json:"allowCredentials,omitempty"`
+	UserVerification string            `json:"userVerification"`
+	StepUp           bool              `json:"stepUp,omitempty"`
 }
 
 type RelyingParty struct {

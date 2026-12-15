@@ -1,6 +1,6 @@
 # Multi-stage Go 1.23 build for GEO Sentinel services.
 # Usage:
-#   docker build -f infrastructure/docker/Dockerfile.go \
+#   docker build -f infrastructure/docker/Dockerfile.golang \
 #     --build-arg SERVICE=core-api -t geo-sentinel/core-api .
 
 ARG GO_VERSION=1.23.4
