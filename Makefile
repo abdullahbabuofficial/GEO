@@ -106,6 +106,11 @@ soak:
 	  sleep 2; \
 	done; \
 	test "$$ok" = 1
+	@echo "==> seed dev fixtures"
+	@set -a; . $(ENV_FILE); set +a; \
+	$(COMPOSE_SOAK) exec -T postgres \
+	  psql -U "$${POSTGRES_USER:-geo}" -d "$${POSTGRES_DB:-geo_sentinel}" -v ON_ERROR_STOP=1 \
+	  < database/fixtures/seed_dev.sql
 	@echo "==> build/start core services + camara simulator"
 	@$(COMPOSE_SOAK) up -d --build core-api ingest-gateway camara-bridge camara-simulator
 	@echo "==> healthz + API soak"

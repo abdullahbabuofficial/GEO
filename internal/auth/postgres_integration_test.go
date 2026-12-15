@@ -531,6 +531,93 @@ func TestZZZMigrationDownThenUp(t *testing.T) {
 	}
 }
 
+func TestZZZGeofenceCacheVersionDown014Then013ThenUp(t *testing.T) {
+	ctx := context.Background()
+	if err := runMigrate(ctx, "down"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := runMigrate(context.Background(), "up"); err != nil {
+			t.Errorf("restore up: %v", err)
+		}
+	})
+	conn := ownerConn(t, ctx)
+	defer conn.Close(ctx)
+
+	var hasCol bool
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'geofences' AND column_name = 'cache_version'
+		)`).Scan(&hasCol); err != nil {
+		t.Fatal(err)
+	}
+	if !hasCol {
+		t.Fatal("014 down removed cache_version")
+	}
+	var colDefault *string
+	if err := conn.QueryRow(ctx, `
+		SELECT column_default FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'geofences' AND column_name = 'cache_version'
+	`).Scan(&colDefault); err != nil {
+		t.Fatal(err)
+	}
+	if colDefault != nil {
+		t.Fatalf("014 down left default %q", *colDefault)
+	}
+
+	if err := runMigrate(ctx, "down"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'geofences' AND column_name = 'cache_version'
+		)`).Scan(&hasCol); err != nil {
+		t.Fatal(err)
+	}
+	if hasCol {
+		t.Fatal("013 down left cache_version")
+	}
+	var hasSeq bool
+	if err := conn.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_class WHERE relkind = 'S' AND relname = 'geofence_cache_version_seq')
+	`).Scan(&hasSeq); err != nil {
+		t.Fatal(err)
+	}
+	if hasSeq {
+		t.Fatal("013 down left geofence_cache_version_seq")
+	}
+
+	if err := runMigrate(ctx, "up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, `
+		SELECT column_default FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'geofences' AND column_name = 'cache_version'
+	`).Scan(&colDefault); err != nil {
+		t.Fatal(err)
+	}
+	if colDefault == nil || !strings.Contains(*colDefault, "nextval") {
+		t.Fatalf("up default %v", colDefault)
+	}
+	ownerID := uuid.NewString()
+	if _, err := conn.Exec(ctx, `INSERT INTO owners (id, display_name) VALUES ($1::uuid, 'Version')`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	if err := conn.QueryRow(ctx, `
+		INSERT INTO geofences (owner_id, name, shape, center, radius_m, active)
+		VALUES ($1::uuid, 'seed-like', 'circle', ST_GeogFromText('SRID=4326;POINT(-0.12 51.5)'), 100, true)
+		RETURNING cache_version
+	`, ownerID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version <= 0 {
+		t.Fatalf("insert without cache_version returned %d", version)
+	}
+}
+
 func testService(store Store) *Service {
 	return &Service{
 		Store:          store,
