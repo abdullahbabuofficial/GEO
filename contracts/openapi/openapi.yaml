@@ -75,6 +75,8 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/login/options:
     post:
@@ -98,6 +100,8 @@ paths:
                 $ref: "#/components/schemas/AuthLoginOptionsResponse"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/login/verify:
     post:
@@ -127,6 +131,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/recovery:
     post:
@@ -152,6 +158,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/logout:
     post:
@@ -186,6 +194,8 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AuthMeResponse"
                   - $ref: "#/components/schemas/AuthSetupStatusResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     patch:
       tags: [Auth]
       operationId: updateProfile
@@ -528,6 +538,10 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/geofences/{geofenceId}:
     parameters:
@@ -577,6 +591,10 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       tags: [Geofences]
       operationId: deleteGeofence
@@ -592,6 +610,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/trips:
     get:
@@ -1357,6 +1379,27 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+    InternalError:
+      description: Persist or internal failure. The write was not applied.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    ServiceUnavailable:
+      description: |
+        Postgres is required and unreachable. Setup and login return this
+        instead of accepting a ceremony. The login UI should show a service
+        error and retry, not a passkey failure (UX-11).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            database_unavailable:
+              value:
+                error:
+                  code: service_unavailable
+                  message: database_unavailable
 
   schemas:
     ApiError:
@@ -1381,6 +1424,7 @@ components:
                 - setup_disabled
                 - upstream_error
                 - internal_error
+                - service_unavailable
             message:
               type: string
             details:

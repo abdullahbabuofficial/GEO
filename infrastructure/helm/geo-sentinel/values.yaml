@@ -33,7 +33,10 @@ redis:
 
 coreApi:
   enabled: true
-  replicaCount: 2
+  # Stay at 1 until WP-04 (durable trips) and WP-10 (Helm/soak). Sessions are
+  # shared in Postgres after WP-02, but ingest trip acks are still process
+  # memory, so a second core-api or ingest replica would split that state.
+  replicaCount: 1
   image:
     repository: geo-sentinel/core-api
     tag: "0.1.0"
@@ -52,7 +55,8 @@ coreApi:
 
 ingestGateway:
   enabled: true
-  replicaCount: 2
+  # Stay at 1 until WP-04 and WP-10. Trip recording is in-memory (F-06).
+  replicaCount: 1
   image:
     repository: geo-sentinel/ingest-gateway
     tag: "0.1.0"

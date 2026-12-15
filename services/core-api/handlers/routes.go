@@ -23,6 +23,7 @@ func NewRouter(api *API, authSvc *auth.Service) http.Handler {
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.CSRF)
 	r.Use(middleware.Session(authSvc))
+	r.Use(middleware.OwnerTransaction(api.DB))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   authSvc.RPOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},

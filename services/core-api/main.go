@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -19,10 +20,19 @@ func main() {
 	ctx := context.Background()
 	store, pool, err := auth.OpenStore(ctx)
 	if err != nil {
-		log.Fatalf("store: %v", err)
-	}
-	if pool != nil {
+		if errors.Is(err, auth.ErrDBUnavailable) {
+			// DATABASE_URL is set but Postgres cannot be used. Do not serve
+			// sessions from memory. Setup and login return 503.
+			log.Printf("auth store unavailable: %v", err)
+			store = auth.NewUnavailableStore(err)
+		} else {
+			log.Fatalf("store: %v", err)
+		}
+	} else if pool != nil {
+		log.Printf("auth store: postgres")
 		defer pool.Close()
+	} else {
+		log.Printf("auth store: memory (DATABASE_URL unset)")
 	}
 
 	authSvc := auth.NewServiceFromEnv(store)
@@ -65,12 +75,18 @@ func main() {
 		Resources: handlers.NewResourceStore(),
 		LiveTTL:   time.Duration(ttlSec) * time.Second,
 		Ready: func() error {
+			if strings.TrimSpace(os.Getenv("DATABASE_URL")) != "" && pool == nil {
+				return auth.ErrDBUnavailable
+			}
 			if pool == nil {
 				return nil
 			}
 			c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			return pool.Ping(c)
+			if err := pool.Ping(c); err != nil {
+				return auth.ErrDBUnavailable
+			}
+			return nil
 		},
 	}
 

@@ -125,11 +125,11 @@ jobs:
       - name: apply migrations
         env:
           DATABASE_URL: postgres://geo:geo_ci@localhost:5432/geo_sentinel?sslmode=disable
-        run: go run ./scripts/migrate.go up
+        run: go run ./scripts up
       - name: migration status
         env:
           DATABASE_URL: postgres://geo:geo_ci@localhost:5432/geo_sentinel?sslmode=disable
-        run: go run ./scripts/migrate.go status
+        run: go run ./scripts status
 
   playwright:
     runs-on: ubuntu-latest

@@ -2,9 +2,13 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"time"
 
+	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/internal/geospatial"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -69,8 +73,12 @@ func (a *API) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if err := a.persistGeofence(r.Context(), g); err != nil {
+		log.Printf("geofence persist failed")
+		writePersistError(w, err)
+		return
+	}
 	a.resources().PutGeofence(g)
-	a.persistGeofence(r.Context(), g)
 	writeJSON(w, http.StatusCreated, g)
 }
 
@@ -151,8 +159,12 @@ func (a *API) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	g.UpdatedAt = time.Now().UTC()
+	if err := a.persistGeofence(r.Context(), g); err != nil {
+		log.Printf("geofence persist failed")
+		writePersistError(w, err)
+		return
+	}
 	a.resources().PutGeofence(g)
-	a.persistGeofence(r.Context(), g)
 	writeJSON(w, http.StatusOK, g)
 }
 
@@ -164,13 +176,18 @@ func (a *API) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if !a.resources().DeleteGeofence(sess.OwnerID, id) {
+	if _, ok := a.resources().GetGeofence(sess.OwnerID, id); !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error": map[string]any{"code": "not_found", "message": "geofence not found"},
 		})
 		return
 	}
-	a.deletePersistedGeofence(r.Context(), id)
+	if err := a.deletePersistedGeofence(r.Context(), sess.OwnerID, id); err != nil {
+		log.Printf("geofence delete persist failed")
+		writePersistError(w, err)
+		return
+	}
+	a.resources().DeleteGeofence(sess.OwnerID, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -246,10 +263,11 @@ func firstNonNilRadius(a, b *float64) *float64 {
 	return b
 }
 
-// persistGeofence best-effort dual-writes to Postgres when available.
-func (a *API) persistGeofence(ctx context.Context, g Geofence) {
-	if a.DB == nil {
-		return
+// persistGeofence writes the fence in the request transaction with
+// app.current_owner_id set. A failed insert is returned to the caller.
+func (a *API) persistGeofence(ctx context.Context, g Geofence) error {
+	if a.DB == nil && auth.TxFromContext(ctx) == nil {
+		return nil
 	}
 	shape := "polygon"
 	var lat, lon, radius any
@@ -259,27 +277,56 @@ func (a *API) persistGeofence(ctx context.Context, g Geofence) {
 		lon = g.Center.Longitude
 		radius = *g.RadiusM
 	}
-	_, _ = a.DB.Exec(ctx, `
-		INSERT INTO geofences (id, owner_id, name, shape, center, radius_m, active, metadata, created_at, updated_at)
-		VALUES (
-			$1::uuid, $2::uuid, $3, $4::geofence_shape,
-			CASE WHEN $5::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($6::float8, $5::float8), 4326)::geography END,
-			$7, $8,
-			jsonb_build_object('description', $9::text, 'triggers', to_jsonb($10::text[])),
-			$11, $12
-		)
-		ON CONFLICT (id) DO UPDATE SET
-			name = EXCLUDED.name,
-			active = EXCLUDED.active,
-			radius_m = EXCLUDED.radius_m,
-			updated_at = EXCLUDED.updated_at,
-			metadata = EXCLUDED.metadata
-	`, g.ID, g.OwnerID, g.Name, shape, lat, lon, radius, g.Enabled, g.Description, g.Triggers, g.CreatedAt, g.UpdatedAt)
+	var geojson any
+	if g.Geometry.Type != "" && len(g.Geometry.Coordinates) > 0 {
+		raw, err := json.Marshal(g.Geometry)
+		if err != nil {
+			return err
+		}
+		geojson = string(raw)
+	}
+	return auth.ExecInOwnerTx(ctx, a.DB, g.OwnerID, func(ctx context.Context, q auth.Querier) error {
+		_, err := q.Exec(ctx, `
+			INSERT INTO geofences (id, owner_id, name, shape, center, radius_m, geom, active, metadata, created_at, updated_at)
+			VALUES (
+				$1::uuid, $2::uuid, $3, $4::geofence_shape,
+				CASE WHEN $5::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($6::float8, $5::float8), 4326)::geography END,
+				$7,
+				CASE WHEN $13::text IS NULL THEN NULL ELSE ST_GeomFromGeoJSON($13)::geography END,
+				$8,
+				jsonb_build_object('description', $9::text, 'triggers', to_jsonb($10::text[])),
+				$11, $12
+			)
+			ON CONFLICT (id) DO UPDATE SET
+				name = EXCLUDED.name,
+				shape = EXCLUDED.shape,
+				center = EXCLUDED.center,
+				radius_m = EXCLUDED.radius_m,
+				geom = EXCLUDED.geom,
+				active = EXCLUDED.active,
+				updated_at = EXCLUDED.updated_at,
+				metadata = EXCLUDED.metadata
+		`, g.ID, g.OwnerID, g.Name, shape, lat, lon, radius, g.Enabled, g.Description, g.Triggers, g.CreatedAt, g.UpdatedAt, geojson)
+		return err
+	})
 }
 
-func (a *API) deletePersistedGeofence(ctx context.Context, id string) {
-	if a.DB == nil {
+func (a *API) deletePersistedGeofence(ctx context.Context, ownerID, id string) error {
+	if a.DB == nil && auth.TxFromContext(ctx) == nil {
+		return nil
+	}
+	return auth.ExecInOwnerTx(ctx, a.DB, ownerID, func(ctx context.Context, q auth.Querier) error {
+		_, err := q.Exec(ctx, `UPDATE geofences SET active = false, updated_at = now() WHERE id = $1::uuid`, id)
+		return err
+	})
+}
+
+func writePersistError(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrDBUnavailable) {
+		writeError(w, err)
 		return
 	}
-	_, _ = a.DB.Exec(ctx, `UPDATE geofences SET active = false, updated_at = now() WHERE id = $1::uuid`, id)
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error": map[string]any{"code": "internal_error", "message": "could not store geofence"},
+	})
 }

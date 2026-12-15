@@ -31,6 +31,10 @@ type Store interface {
 	GetOwnerByID(ctx context.Context, id string) (*Owner, error)
 	UpdateOwner(ctx context.Context, owner Owner) error
 
+	// SaveCredential inserts a credential or replaces the row with the same ID.
+	// A replacement must reject a sign count that did not increase, except when
+	// both the stored and new counts are zero. The check and the write are one
+	// step so two verifications cannot both commit the same counter.
 	SaveCredential(ctx context.Context, cred Credential) error
 	ListCredentials(ctx context.Context, ownerID string) ([]Credential, error)
 	GetCredentialByCredentialID(ctx context.Context, credentialID []byte) (*Credential, error)

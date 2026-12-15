@@ -24,6 +24,7 @@ export type ApiErrorCode =
   | 'setup_disabled'
   | 'upstream_error'
   | 'internal_error'
+  | 'service_unavailable'
   | 'http_error'
   | 'network_error';
 
@@ -156,6 +157,14 @@ export function isSetupCompleted(res: AuthMeResult | undefined): boolean {
 
 export function isUnauthorizedError(err: unknown): boolean {
   return isApiClientError(err) && err.status === 401;
+}
+
+/**
+ * True when setup or login failed because Postgres is required and down (UX-11).
+ * The login UI should show a service error and retry, not a passkey failure.
+ */
+export function isServiceUnavailableError(err: unknown): boolean {
+  return isApiClientError(err) && (err.status === 503 || err.code === 'service_unavailable');
 }
 
 /** 401, or 403 step-up barrier from admin routes. */

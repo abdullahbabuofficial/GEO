@@ -28,8 +28,9 @@
 Row Level Security:
 
 - Enable RLS on all tables with `owner_id`.
-- Policy: `owner_id = current_setting('app.owner_id')::uuid`.
-- Services set `app.owner_id` per request/transaction after authn.
+- Policy: `owner_id = current_setting('app.current_owner_id')::uuid` (`current_owner_id()`).
+- Services `SET LOCAL app.current_owner_id` (via `set_config(..., true)`) inside each request transaction.
+- Runtime connects as `geo_app` (`rolsuper` false, `rolbypassrls` false). Migrations use the owner role.
 - Admin audit/backup tables may use elevated role with explicit checks in application code **and** RLS where applicable.
 - `camara_events_dedup` is global (not owner-partitioned) but stores no raw coordinates; access restricted to `camara-bridge` / admin.
 

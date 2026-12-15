@@ -2,12 +2,14 @@
 //
 // Usage:
 //
-//	DATABASE_URL=postgres://... go run ./scripts/migrate.go up
-//	DATABASE_URL=postgres://... go run ./scripts/migrate.go status
+//	DATABASE_URL=postgres://... go run ./scripts up
+//	DATABASE_URL=postgres://... go run ./scripts status
+//	DATABASE_URL=postgres://... go run ./scripts down
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,13 +18,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const schemaTable = "schema_migrations"
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal("usage: migrate.go <up|status>")
+		fatal("usage: migrate.go <up|status|down>")
 	}
 	cmd := os.Args[1]
 	dsn := os.Getenv("DATABASE_URL")
@@ -81,29 +84,39 @@ func main() {
 				fatal("read %s: %v", name, err)
 			}
 			fmt.Printf("apply %s ...\n", name)
-			tx, err := conn.Begin(ctx)
-			if err != nil {
-				fatal("begin: %v", err)
-			}
-			if _, err := tx.Exec(ctx, string(body)); err != nil {
-				_ = tx.Rollback(ctx)
+			if err := applyMigration(ctx, conn, name, string(body), true); err != nil {
 				fatal("exec %s: %v", name, err)
-			}
-			if _, err := tx.Exec(ctx,
-				`INSERT INTO schema_migrations (filename, applied_at) VALUES ($1, now())`,
-				name,
-			); err != nil {
-				_ = tx.Rollback(ctx)
-				fatal("record %s: %v", name, err)
-			}
-			if err := tx.Commit(ctx); err != nil {
-				fatal("commit %s: %v", name, err)
 			}
 			fmt.Printf("ok    %s\n", name)
 		}
 		fmt.Println("migrations complete")
+	case "down":
+		var last string
+		for _, f := range files {
+			name := filepath.Base(f)
+			if applied[name] {
+				last = name
+			}
+		}
+		if last == "" {
+			fatal("no applied migrations")
+		}
+		downName := strings.TrimSuffix(last, ".sql") + ".down.sql"
+		downPath := filepath.Join(dir, downName)
+		body, err := os.ReadFile(downPath)
+		if err != nil {
+			fatal("no down migration for %s (%s)", last, downName)
+		}
+		fmt.Printf("revert %s ...\n", last)
+		if err := applyMigration(ctx, conn, downName, string(body), false); err != nil {
+			fatal("down %s: %v", downName, err)
+		}
+		if _, err := conn.Exec(ctx, `DELETE FROM schema_migrations WHERE filename = $1`, last); err != nil {
+			fatal("unrecord %s: %v", last, err)
+		}
+		fmt.Printf("ok    %s\n", downName)
 	default:
-		fatal("unknown command %q (want up|status)", cmd)
+		fatal("unknown command %q (want up|status|down)", cmd)
 	}
 }
 
@@ -147,7 +160,7 @@ func listMigrations(dir string) ([]string, error) {
 			continue
 		}
 		name := e.Name()
-		if strings.HasSuffix(name, ".sql") {
+		if strings.HasSuffix(name, ".sql") && !strings.HasSuffix(name, ".down.sql") {
 			files = append(files, filepath.Join(dir, name))
 		}
 	}
@@ -171,6 +184,52 @@ func findRepoRoot() (string, error) {
 		}
 		dir = parent
 	}
+}
+
+func applyMigration(ctx context.Context, conn *pgx.Conn, name, body string, record bool) error {
+	if strings.Contains(body, "migrate:no-transaction") {
+		if err := execAutocommit(ctx, conn, body); err != nil {
+			return err
+		}
+		if record {
+			_, err := conn.Exec(ctx, `INSERT INTO schema_migrations (filename, applied_at) VALUES ($1, now())`, name)
+			return err
+		}
+		return nil
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, body); err != nil {
+		_ = tx.Rollback(ctx)
+		return err
+	}
+	if record {
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (filename, applied_at) VALUES ($1, now())`, name); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func execAutocommit(ctx context.Context, conn *pgx.Conn, body string) error {
+	stmts, err := splitSQL(body)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range stmts {
+		if _, err := conn.Exec(ctx, stmt); err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "42710" && isCreateRole(stmt) {
+				fmt.Printf("role already exists, continuing\n")
+				continue
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func fatal(format string, args ...any) {

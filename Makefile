@@ -66,7 +66,7 @@ dev:
 migrate:
 	@test -f $(ENV_FILE) || (echo "missing .env — copy .env.example and set secrets" >&2; exit 1)
 	@set -a; . $(ENV_FILE); set +a; \
-	  $(GO) run ./scripts/migrate.go up
+	  $(GO) run ./scripts up
 
 simulate:
 	$(COMPOSE_SOAK) up --build camara-simulator device-simulator
@@ -84,8 +84,26 @@ soak:
 	  sleep 1; \
 	  if [ $$i -eq 60 ]; then echo "deps not healthy" >&2; exit 1; fi; \
 	done
+	@echo "==> waiting until geo_sentinel answers a query (PostGIS restarts once during init)"
+	@ok=0; \
+	for i in $$(seq 1 90); do \
+	  if $(COMPOSE_SOAK) exec -T postgres psql -U $${POSTGRES_USER:-geo} -d $${POSTGRES_DB:-geo_sentinel} -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null 2>&1; then \
+	    ok=$$((ok + 1)); \
+	    if [ $$ok -ge 3 ]; then break; fi; \
+	  else \
+	    ok=0; \
+	  fi; \
+	  sleep 1; \
+	  if [ $$i -eq 90 ]; then echo "postgres not accepting queries" >&2; exit 1; fi; \
+	done
 	@echo "==> migrate"
-	@$(MAKE) migrate
+	@ok=0; \
+	for i in 1 2 3 4 5; do \
+	  if $(MAKE) migrate; then ok=1; break; fi; \
+	  echo "migrate attempt $$i failed; retrying" >&2; \
+	  sleep 2; \
+	done; \
+	test "$$ok" = 1
 	@echo "==> build/start core services + camara simulator"
 	@$(COMPOSE_SOAK) up -d --build core-api ingest-gateway camara-bridge camara-simulator
 	@echo "==> healthz + API soak"
