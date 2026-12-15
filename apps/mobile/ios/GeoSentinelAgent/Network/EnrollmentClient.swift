@@ -44,14 +44,20 @@ public struct EnrollmentClient: Sendable {
                 throw EnrollmentError.malformed
             }
             return EnrollmentConfirmResult(deviceId: deviceId, deviceToken: deviceToken)
+        } catch let error as EnrollmentError {
+            throw error
         } catch {
-            // Scaffold fallback for offline UI iteration — replace before production.
-            let uuid = UUID(uuidString: deterministicUUID(from: enrollmentToken))
-                ?? UUID()
-            return EnrollmentConfirmResult(
-                deviceId: uuid.uuidString.lowercased(),
-                deviceToken: "scaffold-\(enrollmentToken.prefix(12))"
-            )
+            #if DEBUG
+            // DEBUG-only offline UI scaffold for transport failures.
+            if error is URLError {
+                let uuid = UUID(uuidString: deterministicUUID(from: enrollmentToken)) ?? UUID()
+                return EnrollmentConfirmResult(
+                    deviceId: uuid.uuidString.lowercased(),
+                    deviceToken: "scaffold-\(enrollmentToken.prefix(12))"
+                )
+            }
+            #endif
+            throw error
         }
     }
 

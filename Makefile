@@ -11,12 +11,14 @@ else
   GO ?= go
 endif
 PNPM ?= pnpm
-DOCKER ?= sudo docker
+# Prefer rootless `docker` when the daemon is reachable; fall back to sudo.
+DOCKER ?= $(shell if docker info >/dev/null 2>&1; then echo docker; else echo "sudo docker"; fi)
 ENV_FILE ?= $(ROOT)/.env
 COMPOSE_FILE := infrastructure/docker/docker-compose.yml
 COMPOSE_SOAK_FILE := infrastructure/docker/docker-compose.soak.yml
 COMPOSE ?= $(DOCKER) compose --env-file $(ENV_FILE) -f $(COMPOSE_FILE)
 COMPOSE_SOAK ?= $(COMPOSE) -f $(COMPOSE_SOAK_FILE)
+export DOCKER
 
 help:
 	@echo "GEO Sentinel targets:"

@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 
+const geoBase = process.env.GEO_BASE ?? '/';
+
 export default defineConfig({
-  // Production nginx serves the user PWA under /app/
-  base: process.env.GEO_BASE ?? '/',
+  // Production nginx serves the user PWA under /app/ (see package.json build).
+  base: geoBase,
   plugins: [
     react(),
     VitePWA({
@@ -19,21 +21,21 @@ export default defineConfig({
         background_color: '#080D18',
         display: 'standalone',
         orientation: 'portrait-primary',
-        start_url: '/app',
-        scope: '/',
+        start_url: geoBase === '/' ? '/' : geoBase,
+        scope: geoBase === '/' ? '/' : geoBase,
         icons: [
           {
-            src: '/pwa-192.png',
+            src: 'pwa-192.png',
             sizes: '192x192',
             type: 'image/png',
           },
           {
-            src: '/pwa-512.png',
+            src: 'pwa-512.png',
             sizes: '512x512',
             type: 'image/png',
           },
           {
-            src: '/pwa-512.png',
+            src: 'pwa-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -41,7 +43,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallback: '/index.html',
+        navigateFallback: 'index.html',
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.destination === 'image',

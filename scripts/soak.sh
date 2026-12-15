@@ -11,7 +11,16 @@ INGEST_URL="${INGEST_URL:-http://127.0.0.1:8081}"
 BRIDGE_URL="${BRIDGE_URL:-http://127.0.0.1:8082}"
 SIM_URL="${SIM_URL:-http://127.0.0.1:8090}"
 COOKIE_JAR="$(mktemp)"
-COMPOSE=(sudo docker compose --env-file .env
+DOCKER_BIN="${DOCKER:-}"
+if [[ -z "$DOCKER_BIN" ]]; then
+  if docker info >/dev/null 2>&1; then
+    DOCKER_BIN=docker
+  else
+    DOCKER_BIN="sudo docker"
+  fi
+fi
+# shellcheck disable=SC2206
+COMPOSE=($DOCKER_BIN compose --env-file .env
   -f infrastructure/docker/docker-compose.yml
   -f infrastructure/docker/docker-compose.soak.yml)
 trap 'rm -f "$COOKIE_JAR"' EXIT

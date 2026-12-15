@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
 export default defineConfig({
-  // Production nginx serves admin under /admin/
+  // Production nginx serves admin under /admin/ (see package.json build).
   base: process.env.GEO_BASE ?? '/',
   plugins: [react()],
   resolve: {

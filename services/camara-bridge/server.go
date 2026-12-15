@@ -46,9 +46,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/status", s.withAdmin(s.handleAdminStatus))
 	mux.HandleFunc("GET /admin/subscriptions/quota", s.withAdmin(s.handleQuota))
 
-	// Convenience proxy for Location Verification 3.1.0 / SIM Swap 2.2.0 (dev).
-	mux.HandleFunc("POST /v1/verify-location", s.handleVerifyLocation)
-	mux.HandleFunc("POST /v1/sim-swap/check", s.handleSimSwap)
+	// Location Verification 3.1.0 / SIM Swap 2.2.0 — same admin token gate as /admin/*.
+	mux.HandleFunc("POST /v1/verify-location", s.withAdmin(s.handleVerifyLocation))
+	mux.HandleFunc("POST /v1/sim-swap/check", s.withAdmin(s.handleSimSwap))
 
 	return recoverMiddleware(mux)
 }

@@ -8,12 +8,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
  * Device-side enrollment confirm against POST /api/v1/devices/enroll/confirm.
- * Falls back to a local scaffold credential when the API is unreachable (dev only).
+ * Offline scaffold fallback is DEBUG-only and only for transport failures —
+ * HTTP/parse errors never synthesize credentials.
  */
 class EnrollmentClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -40,7 +42,7 @@ class EnrollmentClient(
             .header("Accept", "application/json")
             .build()
 
-        runCatching {
+        try {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     error("Enrollment HTTP ${response.code}")
@@ -51,8 +53,9 @@ class EnrollmentClient(
                     deviceToken = json.getString("device_token"),
                 )
             }
-        }.getOrElse {
-            // Scaffold fallback for offline UI iteration — replace before production.
+        } catch (err: IOException) {
+            if (!BuildConfig.DEBUG) throw err
+            // DEBUG-only offline UI scaffold — never used for HTTP/parse failures.
             EnrollmentConfirmResult(
                 deviceId = UUID.nameUUIDFromBytes(enrollmentToken.toByteArray()).toString(),
                 deviceToken = "scaffold-${enrollmentToken.take(12)}",
