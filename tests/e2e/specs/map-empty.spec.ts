@@ -18,6 +18,14 @@ function overlaps(a: Box, b: Box): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+function expectInsideViewport(box: Box, viewport: { width: number; height: number } | null) {
+  expect(viewport).toBeTruthy();
+  expect(box.width).toBeGreaterThan(0);
+  expect(box.height).toBeGreaterThan(0);
+  expect(box.y).toBeGreaterThanOrEqual(-1);
+  expect(box.y + box.height).toBeLessThanOrEqual((viewport?.height ?? 0) + 1);
+}
+
 async function stubSignedInApi(page: Page) {
   await page.route("**/api/**", async (route) => {
     const url = route.request().url();
@@ -90,6 +98,9 @@ test.describe("empty map actions", () => {
     const start = page.getByRole("button", { name: "Start live" });
     await expect(start).toBeVisible();
     await expect(page.getByRole("link", { name: "Enroll a device" })).toBeVisible();
+    const legend = await layoutBox(page, '[aria-label="Map legend"]');
+    expect(legend, "map legend has a layout box").toBeTruthy();
+    expectInsideViewport(legend as Box, page.viewportSize());
 
     const tools = page.getByRole("group", { name: "Map tools" });
     for (const name of ["Zoom in", "Zoom out", "Recenter"]) {
@@ -110,6 +121,9 @@ test.describe("empty map actions", () => {
       const action = await actionBox(page, name);
       expect(overlaps(action, sheet as Box), `${name} is covered by the devices sheet`).toBe(false);
     }
+
+    const close = await actionBox(page, "Close");
+    expectInsideViewport(close, page.viewportSize());
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, deriveViewState } from '@geo/api-client';
@@ -14,6 +14,7 @@ import {
   SheetDescription,
   SheetTitle,
   StateSwitcher,
+  useTheme,
   type ViewState,
 } from '@geo/ui';
 import {
@@ -34,13 +35,36 @@ function readThemeColor(name: string, fallback: string): string {
   return value || fallback;
 }
 
+type LiveMarker = {
+  marker: ReturnType<typeof addMarker>;
+  color: string;
+};
+
+function syncLiveMarker(
+  map: Map,
+  markers: globalThis.Map<string, LiveMarker>,
+  sourceId: string,
+  lon: number,
+  lat: number,
+  color: string,
+) {
+  const current = markers.get(sourceId);
+  if (current?.color === color) {
+    current.marker.setLngLat([lon, lat]);
+    return;
+  }
+  current?.marker.remove();
+  markers.set(sourceId, { marker: addMarker(map, [lon, lat], { color }), color });
+}
+
 function paintLiveLayer(
   map: Map,
+  markers: globalThis.Map<string, LiveMarker>,
   lon: number,
   lat: number,
   accuracyM: number,
-  sourceId = 'accuracy',
-  stale = false,
+  sourceId: string,
+  stale: boolean,
 ) {
   const accent = readThemeColor('--accent', '#38bdf8');
   const markerColor = stale
@@ -70,8 +94,8 @@ function paintLiveLayer(
       source: sourceId,
       paint: { 'line-color': accent, 'line-width': 1.5 },
     });
-    addMarker(map, [lon, lat], { color: markerColor });
   }
+  syncLiveMarker(map, markers, sourceId, lon, lat, markerColor);
 }
 
 function MapLegend() {
@@ -102,8 +126,15 @@ function MapLegend() {
 
 export function MapPage() {
   const { state: urlState, setState } = useViewState();
+  const { resolved: theme } = useTheme();
   const [params] = useSearchParams();
   const mapRef = useRef<MapViewHandle>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const markerBook = useRef<{ map: Map | null; markers: globalThis.Map<string, LiveMarker> }>({
+    map: null,
+    markers: new globalThis.Map(),
+  });
+  const [sheetMaxPx, setSheetMaxPx] = useState<number | null>(null);
   const { mapSheetOpen, setMapSheetOpen } = useUiStore();
   const loc = useBrowserLocation();
   const qc = useQueryClient();
@@ -161,29 +192,41 @@ export function MapPage() {
   const recording = loc.isRecording || startMut.data?.recording === true;
 
   const paint = (map: Map) => {
+    if (markerBook.current.map !== map) {
+      markerBook.current = { map, markers: new globalThis.Map() };
+    }
+    const markers = markerBook.current.markers;
     if (loc.fix) {
-      paintLiveLayer(map, loc.fix.longitude, loc.fix.latitude, loc.fix.accuracy, 'this-device');
+      paintLiveLayer(
+        map,
+        markers,
+        loc.fix.longitude,
+        loc.fix.latitude,
+        loc.fix.accuracy,
+        'this-device',
+        false,
+      );
     }
     livePoints.forEach((p, i) => {
-      paintLiveLayer(map, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`, p.stale);
+      paintLiveLayer(map, markers, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`, p.stale);
     });
   };
 
   useEffect(() => {
     const map = mapRef.current?.getMap?.();
     if (!map) return;
-    if (loc.fix) {
-      paintLiveLayer(map, loc.fix.longitude, loc.fix.latitude, loc.fix.accuracy, 'this-device');
-      map.flyTo({
-        center: [loc.fix.longitude, loc.fix.latitude],
-        zoom: 13,
-        essential: true,
-      });
-    }
-    livePoints.forEach((p, i) => {
-      paintLiveLayer(map, p.longitude, p.latitude, p.accuracy_m ?? 40, `live-${i}`, p.stale);
+    paint(map);
+  }, [loc.fix, livePoints, theme]);
+
+  useEffect(() => {
+    const map = mapRef.current?.getMap?.();
+    if (!map || !loc.fix) return;
+    map.flyTo({
+      center: [loc.fix.longitude, loc.fix.latitude],
+      zoom: 13,
+      essential: true,
     });
-  }, [loc.fix, livePoints]);
+  }, [loc.fix]);
 
   const deviceRows = useMemo(() => {
     const byId = new globalThis.Map(livePoints.map((p) => [p.device_id, p]));
@@ -193,6 +236,24 @@ export function MapPage() {
     }));
   }, [devices, livePoints]);
 
+  useEffect(() => {
+    if (!showCanvas) return;
+    const dock = dockRef.current;
+    if (!dock) return;
+    const update = () => {
+      const available = Math.floor(window.innerHeight - dock.getBoundingClientRect().bottom - 8);
+      setSheetMaxPx(Math.min(18 * 16, Math.max(0, available)));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(dock);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [showCanvas, recording, state]);
+
   const zoomBy = (delta: number) => {
     const map = mapRef.current?.getMap();
     if (!map) return;
@@ -200,7 +261,7 @@ export function MapPage() {
   };
 
   return (
-    <div className="relative flex h-[calc(100dvh-3.5rem-4rem)] flex-col lg:h-full">
+    <div className="relative flex h-[calc(100dvh-3.5rem-4rem)] flex-col overflow-hidden lg:h-full">
       {recording ? (
         <div
           className="shrink-0 bg-critical px-3 py-2 text-center text-xs font-medium text-bg"
@@ -225,8 +286,11 @@ export function MapPage() {
       ) : null}
 
       {showCanvas ? (
-        <>
-          <div className="relative z-[45] shrink-0 border-b border-border bg-surface/95 px-3 py-3 backdrop-blur">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div
+            ref={dockRef}
+            className="relative z-[45] min-h-0 overflow-y-auto border-b border-border bg-surface/95 px-3 py-3 backdrop-blur"
+          >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0 flex-1 space-y-2">
                 {state === 'empty' ? (
@@ -236,7 +300,7 @@ export function MapPage() {
                     description="Start tracking on an enrolled device to populate the map."
                   />
                 ) : null}
-                {devices.length === 0 ? (
+                {devicesQ.isSuccess && devices.length === 0 ? (
                   <Link
                     to={APP_ROUTES.enroll}
                     className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline"
@@ -342,7 +406,7 @@ export function MapPage() {
             </div>
           </div>
 
-          <div className="relative min-h-[12rem] flex-1">
+          <div className="map-stage relative min-h-[7rem] flex-1">
             {state === 'partial' ? (
               <PartialBanner
                 className="absolute left-3 right-3 top-3 z-20 lg:right-16"
@@ -352,6 +416,7 @@ export function MapPage() {
             <LazyMapView
               ref={mapRef}
               className="absolute inset-0"
+              style={{ minHeight: 0 }}
               center={[lon, lat]}
               zoom={hasAnyFix ? 12 : 2}
               onReady={paint}
@@ -364,7 +429,9 @@ export function MapPage() {
             <SheetContent
               side="bottom"
               className="overflow-y-auto lg:left-auto lg:right-0 lg:w-[24rem] lg:rounded-none"
-              style={{ maxHeight: 'min(18rem, calc(100dvh - 26rem))' }}
+              style={{
+                maxHeight: sheetMaxPx == null ? 'min(18rem, 40dvh)' : `${sheetMaxPx}px`,
+              }}
             >
               <SheetTitle>Tracked devices</SheetTitle>
               <SheetDescription>
@@ -394,7 +461,7 @@ export function MapPage() {
               </ul>
             </SheetContent>
           </Sheet>
-        </>
+        </div>
       ) : null}
 
       {showSwitcher ? <StateSwitcher value={state} onChange={setState} /> : null}
