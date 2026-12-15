@@ -10,6 +10,7 @@ import (
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -72,11 +73,11 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 			err = tx.Commit(cctx)
 			cancel()
 			if err != nil {
-				// A failed statement aborts the transaction. The handler already
-				// chose the client status (for example 409). Do not replace it
-				// with 503. A failed commit of a successful handler stays 503.
-				var pgErr *pgconn.PgError
-				if errors.As(err, &pgErr) && pgErr.Code == "25P02" {
+				// pgx turns COMMIT of an aborted transaction into
+				// ErrTxCommitRollback (the server tag is ROLLBACK), not 25P02.
+				// A duplicate credential is that case: keep the handler's 409.
+				// A 2xx whose commit rolled back must not be flushed.
+				if transactionAborted(err) && cw.status >= 400 && cw.status < 500 {
 					auth.RunTxDone(ctx, false)
 					cw.flush(w)
 					return
@@ -92,6 +93,14 @@ func OwnerTransaction(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 			cw.flush(w)
 		})
 	}
+}
+
+func transactionAborted(err error) bool {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "25P02"
 }
 
 func writeServiceUnavailable(w http.ResponseWriter) {
