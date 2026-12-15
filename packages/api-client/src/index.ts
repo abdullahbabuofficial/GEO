@@ -707,6 +707,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           method: 'POST',
           json: body,
           idempotent: true,
+          csrf: true,
         }),
       revoke: (deviceId: string) =>
         request<void>(`/api/v1/devices/${deviceId}/revoke`, {
