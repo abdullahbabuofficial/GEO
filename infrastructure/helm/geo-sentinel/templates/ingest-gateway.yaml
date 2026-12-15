@@ -1,0 +1,72 @@
+{{- if .Values.ingestGateway.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "geo-sentinel.fullname" . }}-ingest-gateway
+  labels:
+    {{- include "geo-sentinel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest-gateway
+spec:
+  replicas: {{ .Values.ingestGateway.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "geo-sentinel.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ingest-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "geo-sentinel.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ingest-gateway
+    spec:
+      serviceAccountName: {{ include "geo-sentinel.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: ingest-gateway
+          image: "{{ .Values.ingestGateway.image.repository }}:{{ .Values.ingestGateway.image.tag }}"
+          imagePullPolicy: {{ .Values.ingestGateway.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.ingestGateway.service.port }}
+          env:
+            - name: INGEST_GATEWAY_ADDR
+              value: ":{{ .Values.ingestGateway.service.port }}"
+            - name: GEO_ENV
+              value: {{ .Values.config.geoEnv | quote }}
+            - name: LIVE_LOCATION_TTL_SECONDS
+              value: {{ .Values.config.liveLocationTtlSeconds | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.existingSecret }}
+                  key: database-url
+            - name: REDIS_URL
+              value: "redis://{{ .Values.redis.host }}:{{ .Values.redis.port }}/0"
+            {{- range $k, $v := .Values.ingestGateway.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.ingestGateway.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "geo-sentinel.fullname" . }}-ingest-gateway
+  labels:
+    {{- include "geo-sentinel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest-gateway
+spec:
+  type: {{ .Values.ingestGateway.service.type }}
+  selector:
+    {{- include "geo-sentinel.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest-gateway
+  ports:
+    - name: http
+      port: {{ .Values.ingestGateway.service.port }}
+      targetPort: http
+{{- end }}

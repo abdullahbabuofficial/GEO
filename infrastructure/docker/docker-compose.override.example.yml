@@ -1,0 +1,59 @@
+# Copy to docker-compose.override.yml (gitignored locally) for developer conveniences.
+#   cp infrastructure/docker/docker-compose.override.example.yml \
+#      infrastructure/docker/docker-compose.override.yml
+#
+# For TLS-free local soak (recommended), prefer docker-compose.soak.yml instead:
+#   make soak
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  core-api:
+    ports:
+      - "8080:8080"
+    # Uncomment when iterating on Go sources without full rebuild:
+    # volumes:
+    #   - ../../services/core-api:/src/services/core-api:ro
+
+  ingest-gateway:
+    ports:
+      - "8081:8081"
+
+  camara-bridge:
+    ports:
+      - "8082:8082"
+
+  camara-simulator:
+    ports:
+      - "8090:8090"
+
+  # When publishing core-api on :8080, shift nginx HTTP off that port.
+  nginx:
+    ports:
+      - "${GEO_HTTP_PORT:-8088}:80"
+      - "${GEO_HTTPS_PORT:-8443}:443"
+
+  grafana:
+    ports:
+      - "3000:3000"
+
+  prometheus:
+    ports:
+      - "9090:9090"
+
+  # Optional device load harness. Leave camara simulator ownership to the Go image.
+  device-simulator:
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ../../simulators/devices:/app:ro
+    command: ["python", "load_harness.py", "--help"]
+    profiles: ["simulate"]
+    depends_on:
+      - ingest-gateway

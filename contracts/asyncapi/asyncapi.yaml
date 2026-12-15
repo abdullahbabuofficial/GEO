@@ -1,0 +1,241 @@
+asyncapi: 3.0.0
+info:
+  title: GEO Sentinel Realtime API
+  version: 0.1.0
+  description: |
+    WebSocket channels for device telemetry ingest and owner live fan-out.
+
+    **Acknowledgement semantics (normative)**
+    - **Live ack** (`telemetry.ack` with `kind: live`): the gateway **volatile-accepted**
+      the point into Redis (TTL ≤ 90s). This is **not** a durability guarantee.
+    - **Trip ack** (`telemetry.ack` with `kind: trip`): sent **only after** the point
+      has been **durably committed** to Postgres/Timescale (`trip_points`).
+
+    Live coordinates must never be treated as durable history.
+  license:
+    name: Proprietary
+
+defaultContentType: application/json
+
+servers:
+  local:
+    host: localhost:8443
+    protocol: wss
+    description: Local Nginx TLS termination
+  relative:
+    host: "{host}"
+    protocol: wss
+    variables:
+      host:
+        default: localhost:8443
+
+channels:
+  wsTelemetry:
+    address: /ws/v1/telemetry
+    description: |
+      Device → ingest-gateway. Authenticate with device credential
+      (query token or first-message auth frame — implementation detail).
+    messages:
+      telemetryPoint:
+        $ref: "#/components/messages/TelemetryPointMessage"
+      telemetryAck:
+        $ref: "#/components/messages/TelemetryAckMessage"
+      telemetryError:
+        $ref: "#/components/messages/TelemetryErrorMessage"
+
+  wsLive:
+    address: /ws/v1/live
+    description: |
+      Owner browser ← ingest-gateway/core fan-out of volatile live updates and
+      optional alert pings. Requires owner session.
+    messages:
+      liveUpdate:
+        $ref: "#/components/messages/LiveUpdateMessage"
+      alertEvent:
+        $ref: "#/components/messages/AlertEventMessage"
+      liveHello:
+        $ref: "#/components/messages/LiveHelloMessage"
+
+operations:
+  sendTelemetry:
+    action: send
+    channel:
+      $ref: "#/channels/wsTelemetry"
+    summary: Device sends telemetry points
+    messages:
+      - $ref: "#/channels/wsTelemetry/messages/telemetryPoint"
+
+  receiveTelemetryAck:
+    action: receive
+    channel:
+      $ref: "#/channels/wsTelemetry"
+    summary: Device receives live and/or trip acks
+    messages:
+      - $ref: "#/channels/wsTelemetry/messages/telemetryAck"
+      - $ref: "#/channels/wsTelemetry/messages/telemetryError"
+
+  receiveLive:
+    action: receive
+    channel:
+      $ref: "#/channels/wsLive"
+    summary: Owner receives live map updates
+    messages:
+      - $ref: "#/channels/wsLive/messages/liveHello"
+      - $ref: "#/channels/wsLive/messages/liveUpdate"
+      - $ref: "#/channels/wsLive/messages/alertEvent"
+
+components:
+  messages:
+    TelemetryPointMessage:
+      name: TelemetryPoint
+      title: Telemetry point from device
+      contentType: application/json
+      payload:
+        $ref: "../schemas/TelemetryPoint.json"
+
+    TelemetryAckMessage:
+      name: TelemetryAck
+      title: Acknowledgement from ingest-gateway
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/TelemetryAck"
+
+    TelemetryErrorMessage:
+      name: TelemetryError
+      title: Rejected telemetry
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/TelemetryError"
+
+    LiveUpdateMessage:
+      name: LiveUpdate
+      title: Volatile live presence update
+      contentType: application/json
+      payload:
+        $ref: "../schemas/LiveUpdate.json"
+
+    AlertEventMessage:
+      name: AlertEvent
+      title: Lightweight alert notification for live UI
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/AlertEvent"
+
+    LiveHelloMessage:
+      name: LiveHello
+      title: Live channel hello
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LiveHello"
+
+  schemas:
+    TelemetryAck:
+      type: object
+      additionalProperties: false
+      required: [type, kind, device_id, seq, server_time]
+      properties:
+        type:
+          type: string
+          const: telemetry.ack
+        kind:
+          type: string
+          enum: [live, trip]
+          description: |
+            `live` = volatile Redis accept.
+            `trip` = durable commit completed.
+        device_id:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          minimum: 0
+        trip_id:
+          type: string
+          format: uuid
+          description: Present when kind=trip
+        server_time:
+          type: string
+          format: date-time
+        idempotency_key:
+          type: string
+      allOf:
+        - if:
+            properties:
+              kind:
+                const: trip
+            required: [kind]
+          then:
+            required: [trip_id]
+
+    TelemetryError:
+      type: object
+      additionalProperties: false
+      required: [type, code, message, server_time]
+      properties:
+        type:
+          type: string
+          const: telemetry.error
+        code:
+          type: string
+          enum:
+            - unauthorized
+            - validation_error
+            - consent_denied
+            - device_revoked
+            - rate_limited
+            - internal_error
+        message:
+          type: string
+        seq:
+          type: integer
+        server_time:
+          type: string
+          format: date-time
+
+    LiveHello:
+      type: object
+      additionalProperties: false
+      required: [type, server_time, ttl_seconds]
+      properties:
+        type:
+          type: string
+          const: live.hello
+        server_time:
+          type: string
+          format: date-time
+        ttl_seconds:
+          type: integer
+          maximum: 90
+          description: Configured live Redis TTL
+        owner_id:
+          type: string
+          format: uuid
+
+    AlertEvent:
+      type: object
+      additionalProperties: false
+      required: [type, alert_id, kind, severity, title, created_at]
+      properties:
+        type:
+          type: string
+          const: alert.event
+        alert_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [geofence_enter, geofence_exit, trust, system]
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+        device_id:
+          type: string
+          format: uuid
+        geofence_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time

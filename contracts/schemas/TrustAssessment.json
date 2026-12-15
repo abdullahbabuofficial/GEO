@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.sentinel/schemas/TrustAssessment.json",
+  "title": "TrustAssessment",
+  "description": "Advisory location confidence. Never proof of authenticity or spoofing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "device_id",
+    "assessed_at",
+    "aggregate_score",
+    "confidence",
+    "signals",
+    "caveats"
+  ],
+  "properties": {
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assessed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregate_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Advisory aggregate 0..1."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "mode",
+          "label",
+          "score",
+          "summary",
+          "observed_at"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": ["device_gnss", "camara", "heuristics"]
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["simulator", "provider", "none"]
+          },
+          "label": {
+            "type": "string",
+            "enum": ["Simulated", "Provider", "Device"]
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "caveats": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Human-readable limitations (e.g. missing carrier coverage)."
+    }
+  }
+}

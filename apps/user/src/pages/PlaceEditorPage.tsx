@@ -1,0 +1,134 @@
+import { useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, circleToPolygon, isApiClientError } from '@geo/api-client';
+import { APP_ROUTES, placeDetailPath } from '@geo/config';
+import {
+  GeofenceDraw,
+  LazyMapView,
+  type Map,
+  type MapViewHandle,
+} from '@geo/maps';
+import { Button } from '@geo/ui';
+import { DemoPage } from '../components/DemoPage';
+
+export function PlaceEditorPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const mapRef = useRef<MapViewHandle>(null);
+  const [mapInstance, setMapInstance] = useState<Map | null>(null);
+  const [name, setName] = useState('Home');
+  const [radiusM, setRadiusM] = useState(150);
+  const [coords, setCoords] = useState('37.7749, -122.4194');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const createMut = useMutation({
+    mutationFn: async () => {
+      const parts = coords.split(',').map((s) => s.trim());
+      const lat = Number(parts[0]);
+      const lng = Number(parts[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        throw new Error('Enter center as "latitude, longitude".');
+      }
+      if (!(radiusM >= 1)) {
+        throw new Error('Radius must be at least 1 meter.');
+      }
+      return api.geofences.create({
+        name: name.trim() || 'Untitled',
+        geometry: circleToPolygon(lat, lng, radiusM),
+        center: { latitude: lat, longitude: lng },
+        radius_m: radiusM,
+        triggers: ['enter', 'exit'],
+        enabled: true,
+      });
+    },
+    onSuccess: async (place) => {
+      await qc.invalidateQueries({ queryKey: ['geofences'] });
+      navigate(placeDetailPath(place.id));
+    },
+    onError: (err) => {
+      if (isApiClientError(err)) setFormError(err.message);
+      else if (err instanceof Error) setFormError(err.message);
+      else setFormError('Failed to create place');
+    },
+  });
+
+  return (
+    <DemoPage
+      title="New place"
+      description="Draw a circle on the map or enter center + radius. Geometry POSTs to /api/v1/geofences."
+      emptyTitle="Editor unavailable"
+      emptyDescription="Map tiles or Terra Draw failed to load."
+      derivedState="active"
+      hideSwitcher
+    >
+      <div className="overflow-hidden rounded-geo border border-border bg-bg">
+        <div className="relative h-64 bg-[radial-gradient(circle_at_30%_40%,#172235,transparent_55%),linear-gradient(160deg,#080D18,#101827)]">
+          <LazyMapView
+            ref={mapRef}
+            className="absolute inset-0"
+            center={[-122.4194, 37.7749]}
+            zoom={12}
+            onReady={(map) => setMapInstance(map)}
+          />
+          <GeofenceDraw
+            map={mapInstance}
+            onCircleComplete={(draft) => {
+              setCoords(`${draft.latitude.toFixed(6)}, ${draft.longitude.toFixed(6)}`);
+              setRadiusM(draft.radiusMeters);
+            }}
+          />
+          <p className="pointer-events-none absolute bottom-2 left-2 right-2 rounded-geo bg-surface/80 px-2 py-1 text-center text-[11px] text-text-muted backdrop-blur">
+            Click map to draw a circle · values sync into the form below
+          </p>
+        </div>
+        <div className="space-y-3 border-t border-border bg-surface p-4">
+          <label className="block text-sm">
+            <span className="text-text-muted">Name</span>
+            <input
+              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 text-text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-label="Place name"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="text-text-muted">Radius (m) for circle</span>
+            <input
+              type="number"
+              min={1}
+              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              value={radiusM}
+              onChange={(e) => setRadiusM(Number(e.target.value))}
+              aria-label="Radius meters"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="text-text-muted">Center lat, lng</span>
+            <input
+              className="mt-1 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              value={coords}
+              onChange={(e) => setCoords(e.target.value)}
+              aria-label="Center coordinates"
+            />
+          </label>
+          {formError ? <p className="text-sm text-critical">{formError}</p> : null}
+          <div className="flex gap-2">
+            <Button
+              disabled={createMut.isPending}
+              onClick={() => {
+                setFormError(null);
+                createMut.mutate();
+              }}
+            >
+              {createMut.isPending ? 'Saving…' : 'Save place'}
+            </Button>
+            <Button asChild variant="secondary">
+              <Link to={APP_ROUTES.places}>Cancel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </DemoPage>
+  );
+}

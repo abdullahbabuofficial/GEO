@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.sentinel/schemas/CamaraCloudEvent.json",
+  "title": "CamaraCloudEvent",
+  "description": "CAMARA-style CloudEvents envelope accepted at POST /webhooks/camara.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time"
+  ],
+  "properties": {
+    "specversion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dedup key stored in camara_events_dedup."
+    },
+    "source": {
+      "type": "string",
+      "description": "Event source URI or identifier."
+    },
+    "type": {
+      "type": "string",
+      "description": "CAMARA event type, e.g. org.camaraproject.location-retrieval.v0.location-changed"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "datacontenttype": {
+      "type": "string",
+      "default": "application/json"
+    },
+    "dataschema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "data": {
+      "type": "object",
+      "description": "Provider-specific payload; bridge redacts PII before durable storage.",
+      "additionalProperties": true,
+      "properties": {
+        "subscriptionId": {
+          "type": "string"
+        },
+        "device": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "area": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "latitude": { "type": "number" },
+            "longitude": { "type": "number" },
+            "accuracy": { "type": "number" }
+          }
+        }
+      }
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["simulator", "provider"],
+      "description": "Optional bridge annotation; simulator injects Simulated label."
+    }
+  }
+}

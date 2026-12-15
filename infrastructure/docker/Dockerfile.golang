@@ -1,0 +1,46 @@
+# Multi-stage Go 1.23 build for GEO Sentinel services.
+# Usage:
+#   docker build -f infrastructure/docker/Dockerfile.golang \
+#     --build-arg SERVICE=core-api -t geo-sentinel/core-api .
+#   docker build -f infrastructure/docker/Dockerfile.golang \
+#     --build-arg SERVICE=camara --build-arg PACKAGE=./simulators/camara \
+#     -t geo-sentinel/camara-simulator .
+
+ARG GO_VERSION=1.23.4
+
+FROM golang:${GO_VERSION}-bookworm AS builder
+
+WORKDIR /src
+
+COPY go.mod go.sum* ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download || true
+
+COPY . .
+
+ARG SERVICE=core-api
+ARG PACKAGE=
+ENV CGO_ENABLED=0 GOOS=linux
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    if [ -n "$PACKAGE" ]; then \
+      go build -trimpath -ldflags="-s -w" -o /out/service ${PACKAGE}; \
+    else \
+      go build -trimpath -ldflags="-s -w" -o /out/service ./services/${SERVICE}; \
+    fi
+
+# Alpine runtime: non-root + wget so compose healthchecks can probe /healthz.
+FROM alpine:3.20
+
+ARG SERVICE=core-api
+LABEL org.opencontainers.image.title="geo-sentinel-${SERVICE}" \
+      org.opencontainers.image.source="https://github.com/abdullahbabuofficial/GEO"
+
+RUN apk add --no-cache ca-certificates wget \
+    && adduser -D -H -u 65532 nonroot
+
+COPY --from=builder /out/service /service
+
+USER nonroot
+EXPOSE 8080
+ENTRYPOINT ["/service"]
