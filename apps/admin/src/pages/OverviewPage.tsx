@@ -1,24 +1,34 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, deriveViewState } from '@geo/api-client';
+import { api, deriveViewState, isUnauthorizedError } from '@geo/api-client';
 import { AdminDemoPage } from './AdminDemoPage';
 
 export function OverviewPage() {
   const healthQ = useQuery({
     queryKey: ['admin', 'health'],
     queryFn: () => api.admin.health(),
+    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
   });
   const devicesQ = useQuery({
     queryKey: ['devices'],
     queryFn: () => api.devices.list(),
+    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
   });
   const metricsQ = useQuery({
     queryKey: ['admin', 'metrics'],
     queryFn: () => api.admin.metrics(),
+    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
   });
   const auditQ = useQuery({
     queryKey: ['admin', 'audit'],
     queryFn: () => api.admin.audit(),
+    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
   });
+
+  const unauthorized =
+    isUnauthorizedError(healthQ.error) ||
+    isUnauthorizedError(devicesQ.error) ||
+    isUnauthorizedError(metricsQ.error) ||
+    isUnauthorizedError(auditQ.error);
 
   const derivedState = deriveViewState(
     [healthQ, devicesQ, metricsQ, auditQ],
@@ -49,6 +59,11 @@ export function OverviewPage() {
       title="Overview"
       description="Privileged control-plane status."
       derivedState={derivedState}
+      errorDescription={
+        unauthorized
+          ? 'Admin APIs require an authenticated owner session with step-up. Sign in on the public app, then complete step-up.'
+          : 'Admin API unreachable.'
+      }
       onRetry={() => {
         void healthQ.refetch();
         void devicesQ.refetch();

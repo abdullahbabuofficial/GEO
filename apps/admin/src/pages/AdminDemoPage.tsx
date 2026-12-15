@@ -12,6 +12,7 @@ export function AdminDemoPage({
   emptyTitle,
   emptyDescription,
   partialDescription,
+  errorDescription,
   hideSwitcher,
 }: {
   title: string;
@@ -22,11 +23,13 @@ export function AdminDemoPage({
   emptyTitle?: string;
   emptyDescription?: string;
   partialDescription?: string;
+  errorDescription?: string;
   hideSwitcher?: boolean;
 }) {
   const { state: urlState, setState } = useViewState();
   const [params] = useSearchParams();
-  const state = params.has('state') ? urlState : (derivedState ?? urlState);
+  const hasOverride = params.has('state');
+  const state = hasOverride ? urlState : (derivedState ?? urlState);
 
   return (
     <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
@@ -42,7 +45,7 @@ export function AdminDemoPage({
           description: emptyDescription ?? 'Nothing to show yet.',
         }}
         errorProps={{
-          description: 'Admin API unreachable.',
+          description: errorDescription ?? 'Admin API unreachable.',
           onRetry: onRetry ?? (() => setState('active' as ViewState)),
         }}
         partialProps={{
@@ -52,7 +55,9 @@ export function AdminDemoPage({
       >
         {children}
       </StateView>
-      {hideSwitcher ? null : <StateSwitcher value={state} onChange={setState} />}
+      {hideSwitcher || !(hasOverride || params.get('demo') === '1') ? null : (
+        <StateSwitcher value={state} onChange={setState} />
+      )}
     </div>
   );
 }

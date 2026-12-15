@@ -92,7 +92,7 @@ export function SettingsPage() {
       derivedState={derivedState}
       onRetry={() => void meQ.refetch()}
       emptyTitle="Sign in required"
-      emptyDescription="Complete setup or log in to edit preferences."
+      emptyDescription="Complete setup or log in to edit preferences. Use Passkey sign-in from the public app."
     >
       <form
         className="max-w-md space-y-4"

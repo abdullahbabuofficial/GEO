@@ -51,7 +51,7 @@ Legend: `[x]` done · `[ ]` pending
 - [x] Public / user / admin shells with five-state UI
 - [x] PWA installable build
 - [x] Vite proxies to core-api / ingest-gateway
-- [ ] Live Playwright viewport matrix against running servers (`GEO_E2E_LIVE=1`)
+- [x] Live Playwright viewport matrix against running servers (`GEO_E2E_LIVE=1`)
 
 ---
 

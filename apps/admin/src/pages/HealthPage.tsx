@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, deriveViewState } from '@geo/api-client';
+import { api, deriveViewState, isUnauthorizedError } from '@geo/api-client';
 import { AdminDemoPage } from './AdminDemoPage';
 
 function statusClass(status: string) {
@@ -13,9 +13,11 @@ export function HealthPage() {
     queryKey: ['admin', 'health'],
     queryFn: () => api.admin.health(),
     refetchInterval: 30_000,
+    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
   });
 
   const components = healthQ.data?.components ?? [];
+  const unauthorized = isUnauthorizedError(healthQ.error);
   const derivedState = deriveViewState(
     [healthQ],
     healthQ.isSuccess && components.length === 0,
@@ -26,6 +28,11 @@ export function HealthPage() {
       title="Health"
       description="Service readiness and dependency health."
       derivedState={derivedState}
+      errorDescription={
+        unauthorized
+          ? 'Sign in and complete admin step-up to load health.'
+          : 'Admin API unreachable.'
+      }
       onRetry={() => void healthQ.refetch()}
       partialDescription="Overall health degraded — inspect components below."
     >

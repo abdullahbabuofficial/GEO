@@ -130,18 +130,40 @@ export interface ConsentUpsertRequest {
 export interface AuthSetupStatusResponse {
   setup_required: boolean;
   setup_disabled: boolean;
+  /** Mirrored when setup is already complete (unauthenticated `/auth/me`). */
+  setup_completed?: boolean;
+  authenticated?: boolean;
 }
 
 export type AuthMeResult = AuthMeResponse | AuthSetupStatusResponse;
 
 export function isAuthMe(res: AuthMeResult): res is AuthMeResponse {
-  return 'owner_id' in res;
+  return typeof (res as AuthMeResponse).owner_id === 'string' && (res as AuthMeResponse).owner_id.length > 0;
+}
+
+/** True when unauthenticated `/auth/me` reports bootstrap already finished. */
+export function isSetupCompleted(res: AuthMeResult | undefined): boolean {
+  if (!res) return false;
+  if (isAuthMe(res)) return Boolean(res.setup_completed);
+  return Boolean(res.setup_disabled || res.setup_completed);
+}
+
+export function isUnauthorizedError(err: unknown): boolean {
+  return isApiClientError(err) && err.status === 401;
 }
 
 export interface AuthSetupRequest {
   bootstrap_token: string;
   display_name: string;
   attestation: Record<string, unknown>;
+}
+
+/** Response from POST /auth/setup — includes one-time recovery codes. */
+export interface AuthSetupResponse {
+  ownerId: string;
+  sessionId: string;
+  expiresAt: string;
+  recoveryCodes: string[];
 }
 
 export interface AuthLoginOptionsRequest {
@@ -525,22 +547,25 @@ export function createApiClient(options: ApiClientOptions = {}) {
     auth: {
       me: () => request<AuthMeResult>('/api/v1/auth/me'),
       setup: (body: AuthSetupRequest) =>
-        request<AuthMeResponse>('/api/v1/auth/setup', {
+        request<AuthSetupResponse>('/api/v1/auth/setup', {
           method: 'POST',
           json: body,
           idempotent: true,
+          csrf: true,
         }),
       loginBegin: (body?: AuthLoginOptionsRequest) =>
         request<AuthLoginOptionsResponse>('/api/v1/auth/login/options', {
           method: 'POST',
           json: body ?? {},
           idempotent: true,
+          csrf: true,
         }),
       loginFinish: (body: AuthLoginVerifyRequest) =>
         request<AuthMeResponse>('/api/v1/auth/login/verify', {
           method: 'POST',
           json: body,
           idempotent: true,
+          csrf: true,
         }),
       logout: () =>
         request<void>('/api/v1/auth/logout', {
@@ -553,6 +578,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           method: 'POST',
           json: body,
           idempotent: true,
+          csrf: true,
         }),
       updateProfile: (body: AuthProfileUpdateRequest) =>
         request<AuthMeResponse>('/api/v1/auth/me', {

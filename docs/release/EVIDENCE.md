@@ -25,10 +25,13 @@ make soak   # deps + migrate + healthz + enroll/TTL checks
 | Terra Draw circle editor | PASS — packages/maps GeofenceDraw |
 | PMTiles basemap hook | PASS — `resolveBasemapStyle` + optional `VITE_PMTILES_URL` |
 | Bugbot P1 security/infra fixes | Addressed in branch commits |
+| Live Playwright (`GEO_E2E_LIVE=1`, laptop-1280 routes + axe) | PASS — 34 tests |
+| E2E CSRF on auth POSTs + setup-complete UX + unauth gate | PASS — browser re-verify |
 | CAMARA production | Disabled (simulator) |
 | GitHub Actions | Blocked by account billing / spending limit |
 | iOS compile | Not run (Linux host) |
 
 ## Branch
 
-`cursor/geo-platform-scaffold-930d` — PR https://github.com/abdullahbabuofficial/GEO/pull/1
+`cursor/geo-platform-scaffold-930d` — PR https://github.com/abdullahbabuofficial/GEO/pull/1  
+Follow-up: `cursor/e2e-setup-fixes-930d` (CSRF / setup / auth-gate fixes)

@@ -59,7 +59,7 @@ export function DemoPage({
         {children}
       </StateView>
 
-      {hideSwitcher ? null : (
+      {hideSwitcher || !(params.has('state') || params.get('demo') === '1') ? null : (
         <StateSwitcher value={state} onChange={setState} className="bottom-4" />
       )}
     </div>

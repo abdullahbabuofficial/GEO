@@ -67,7 +67,10 @@ export function DemoPage({
         {children}
       </StateView>
 
-      {hideSwitcher ? null : <StateSwitcher value={state} onChange={setState} />}
+      {/* Design-QA only: reveal with ?state= or ?demo=1 */}
+      {hideSwitcher || !(hasOverride || params.get('demo') === '1') ? null : (
+        <StateSwitcher value={state} onChange={setState} />
+      )}
     </div>
   );
 }

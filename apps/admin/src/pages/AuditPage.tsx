@@ -1,4 +1,4 @@
-import { DemoPage } from '../components/DemoPage';
+import { AdminDemoPage } from './AdminDemoPage';
 
 const rows = [
   { id: '1', action: 'step_up.success', actor: 'owner', at: '04:12:01Z' },
@@ -8,7 +8,11 @@ const rows = [
 
 export function AuditPage() {
   return (
-    <DemoPage title="Audit" description="Immutable control-plane events.">
+    <AdminDemoPage
+      title="Audit"
+      description="Scaffold sample audit rows — Overview uses live /admin/audit when authenticated."
+    >
+      <p className="mb-3 text-xs uppercase tracking-wide text-warning">Sample data</p>
       <ul className="divide-y divide-border rounded-geo border border-border bg-surface">
         {rows.map((r) => (
           <li key={r.id} className="flex items-center justify-between px-4 py-3 text-sm">
@@ -19,6 +23,6 @@ export function AuditPage() {
           </li>
         ))}
       </ul>
-    </DemoPage>
+    </AdminDemoPage>
   );
 }
