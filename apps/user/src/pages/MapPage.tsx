@@ -91,8 +91,9 @@ export function MapPage() {
   });
 
   const remote = livePoints[0];
-  const lon = loc.fix?.longitude ?? remote?.longitude ?? 0;
-  const lat = loc.fix?.latitude ?? remote?.latitude ?? 20;
+  const emptyCenter: [number, number] = [0, 0];
+  const lon = loc.fix?.longitude ?? remote?.longitude ?? emptyCenter[0];
+  const lat = loc.fix?.latitude ?? remote?.latitude ?? emptyCenter[1];
   const accuracy = loc.fix?.accuracy ?? remote?.accuracy_m ?? 50;
   const hasAnyFix = Boolean(loc.fix || remote);
 
