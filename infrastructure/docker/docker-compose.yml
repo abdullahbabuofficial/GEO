@@ -99,6 +99,7 @@ services:
       CAMARA_BRIDGE_ADDR: ":8082"
       CAMARA_MODE: ${CAMARA_MODE:-simulator}
       CAMARA_SIMULATOR_URL: ${CAMARA_SIMULATOR_URL:-http://camara-simulator:8090}
+      GEO_ADMIN_TOKEN: ${GEO_ADMIN_TOKEN:-}
       CAMARA_SIM_CLIENT_ID: ${CAMARA_SIM_CLIENT_ID:-geo-sim-client}
       CAMARA_SIM_CLIENT_SECRET: ${CAMARA_SIM_CLIENT_SECRET:-geo-sim-secret}
     expose:

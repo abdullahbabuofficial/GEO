@@ -1,9 +1,12 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -39,15 +42,55 @@ func (s *Server) Handler() http.Handler {
 	// Carrier webhook — Geofencing Subscriptions 0.6.0 CloudEvents.
 	mux.HandleFunc("POST /webhooks/camara", s.handleCamaraWebhook)
 
-	// Admin-facing status (simulated vs provider).
-	mux.HandleFunc("GET /admin/status", s.handleAdminStatus)
-	mux.HandleFunc("GET /admin/subscriptions/quota", s.handleQuota)
+	// Admin-facing status (simulated vs provider) — requires X-Geo-Admin-Token.
+	mux.HandleFunc("GET /admin/status", s.withAdmin(s.handleAdminStatus))
+	mux.HandleFunc("GET /admin/subscriptions/quota", s.withAdmin(s.handleQuota))
 
 	// Convenience proxy for Location Verification 3.1.0 / SIM Swap 2.2.0 (dev).
 	mux.HandleFunc("POST /v1/verify-location", s.handleVerifyLocation)
 	mux.HandleFunc("POST /v1/sim-swap/check", s.handleSimSwap)
 
 	return recoverMiddleware(mux)
+}
+
+func (s *Server) withAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.authorizeAdmin(w, r) {
+			return
+		}
+		next(w, r)
+	}
+}
+
+// authorizeAdmin requires X-Geo-Admin-Token matching GEO_ADMIN_TOKEN.
+// When the env token is unset: production rejects; development allows loopback only.
+func (s *Server) authorizeAdmin(w http.ResponseWriter, r *http.Request) bool {
+	header := strings.TrimSpace(r.Header.Get("X-Geo-Admin-Token"))
+	if s.cfg.AdminToken == "" {
+		if !s.cfg.IsProduction() && isLoopbackRequest(r) {
+			s.log.Warn("admin route allowed via loopback; set GEO_ADMIN_TOKEN for non-local access")
+			return true
+		}
+		s.log.Error("GEO_ADMIN_TOKEN unset; rejecting admin request")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "admin_token_unconfigured",
+		})
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(header), []byte(s.cfg.AdminToken)) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return false
+	}
+	return true
+}
+
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func recoverMiddleware(next http.Handler) http.Handler {

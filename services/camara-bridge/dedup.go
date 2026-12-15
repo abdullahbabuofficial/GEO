@@ -7,12 +7,11 @@ import (
 )
 
 // EventDeduper provides durable event-id idempotency for carrier webhooks.
-// MemoryEventDeduper is the default; PostgresEventDeduper is the durable interface
-// target for production (implementation scaffold only until Lead wires DB).
 type EventDeduper interface {
-	// Seen reports whether eventID was already processed. If not, it records it.
-	// Returns (duplicate, error).
-	Seen(ctx context.Context, eventID string) (bool, error)
+	// Exists reports whether eventID was already successfully processed.
+	Exists(ctx context.Context, eventID string) (bool, error)
+	// Mark records a successfully processed eventID.
+	Mark(ctx context.Context, eventID string) error
 }
 
 // MemoryEventDeduper is an in-memory TTL map suitable for local/dev.
@@ -32,7 +31,7 @@ func NewMemoryEventDeduper(ttl time.Duration) *MemoryEventDeduper {
 	}
 }
 
-func (d *MemoryEventDeduper) Seen(ctx context.Context, eventID string) (bool, error) {
+func (d *MemoryEventDeduper) Exists(ctx context.Context, eventID string) (bool, error) {
 	_ = ctx
 	if eventID == "" {
 		return false, nil
@@ -41,11 +40,31 @@ func (d *MemoryEventDeduper) Seen(ctx context.Context, eventID string) (bool, er
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.gcLocked(now)
-	if exp, ok := d.seen[eventID]; ok && now.Before(exp) {
-		return true, nil
+	exp, ok := d.seen[eventID]
+	return ok && now.Before(exp), nil
+}
+
+func (d *MemoryEventDeduper) Mark(ctx context.Context, eventID string) error {
+	_ = ctx
+	if eventID == "" {
+		return nil
 	}
+	now := time.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gcLocked(now)
 	d.seen[eventID] = now.Add(d.ttl)
-	return false, nil
+	return nil
+}
+
+// Seen is retained for older call sites/tests: check-or-mark in one step.
+// Prefer Exists + Mark after successful ingest for webhook handlers.
+func (d *MemoryEventDeduper) Seen(ctx context.Context, eventID string) (bool, error) {
+	dup, err := d.Exists(ctx, eventID)
+	if err != nil || dup {
+		return dup, err
+	}
+	return false, d.Mark(ctx, eventID)
 }
 
 func (d *MemoryEventDeduper) gcLocked(now time.Time) {
@@ -57,13 +76,24 @@ func (d *MemoryEventDeduper) gcLocked(now time.Time) {
 }
 
 // PostgresEventDeduper is a scaffold for durable deduplication against Postgres.
-// Wire with pgx once database/migrations land an events_seen table (Lead-owned).
 type PostgresEventDeduper struct {
-	// Exec is expected to run something like:
-	//   INSERT INTO camara_event_dedup (event_id, seen_at) VALUES ($1, now())
-	//   ON CONFLICT (event_id) DO NOTHING RETURNING event_id
-	// Returning empty means duplicate.
 	TryInsert func(ctx context.Context, eventID string) (inserted bool, err error)
+}
+
+func (d *PostgresEventDeduper) Exists(ctx context.Context, eventID string) (bool, error) {
+	// Without a dedicated lookup, treat as unknown (not duplicate).
+	// Callers should Mark via TryInsert after successful ingest.
+	_ = ctx
+	_ = eventID
+	return false, nil
+}
+
+func (d *PostgresEventDeduper) Mark(ctx context.Context, eventID string) error {
+	if d.TryInsert == nil {
+		return nil
+	}
+	_, err := d.TryInsert(ctx, eventID)
+	return err
 }
 
 func (d *PostgresEventDeduper) Seen(ctx context.Context, eventID string) (bool, error) {

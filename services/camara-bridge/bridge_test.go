@@ -114,13 +114,99 @@ func TestWebhookDedupDuplicateEventIDs(t *testing.T) {
 
 func TestMemoryDeduperDirect(t *testing.T) {
 	d := NewMemoryEventDeduper(time.Minute)
-	dup, err := d.Seen(context.Background(), "abc")
+	dup, err := d.Exists(context.Background(), "abc")
 	if err != nil || dup {
-		t.Fatalf("first seen: dup=%v err=%v", dup, err)
+		t.Fatalf("first exists: dup=%v err=%v", dup, err)
 	}
-	dup, err = d.Seen(context.Background(), "abc")
+	if err := d.Mark(context.Background(), "abc"); err != nil {
+		t.Fatal(err)
+	}
+	dup, err = d.Exists(context.Background(), "abc")
 	if err != nil || !dup {
-		t.Fatalf("second seen: dup=%v err=%v", dup, err)
+		t.Fatalf("second exists: dup=%v err=%v", dup, err)
+	}
+}
+
+func TestWebhookRejectsEmptySecret(t *testing.T) {
+	srv := testServer(t, "")
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	body := []byte(`{"specversion":"1.0","id":"evt-1","type":"org.camaraproject.geofencing.v0.area-entered","source":"test"}`)
+	resp, err := http.Post(ts.URL+"/webhooks/camara", "application/cloudevents+json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d want 503", resp.StatusCode)
+	}
+}
+
+func TestAdminRequiresToken(t *testing.T) {
+	srv := testServer(t, "s")
+	srv.cfg.AdminToken = "admin-secret"
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/admin/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no token status=%d", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/admin/status", nil)
+	req.Header.Set("X-Geo-Admin-Token", "admin-secret")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("with token status=%d", resp.StatusCode)
+	}
+}
+
+func TestSimulatorModeIgnoresPayloadProviderLabel(t *testing.T) {
+	secret := "sim-secret"
+	srv := testServer(t, secret)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	body := []byte(`{
+		"specversion":"1.0",
+		"id":"evt-sim-1",
+		"type":"org.camaraproject.geofencing.v0.area-entered",
+		"source":"test",
+		"data":{"mode":"provider","device":{"phoneNumber":"+15550001111"}}
+	}`)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/webhooks/camara", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/cloudevents+json")
+	req.Header.Set("X-Camara-Signature", signHMAC(secret, body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d out=%v", resp.StatusCode, out)
+	}
+	if out["mode"] != "simulated" {
+		t.Fatalf("expected simulated mode, got %v", out["mode"])
+	}
+}
+
+func TestTruncateIDShortSafe(t *testing.T) {
+	if got := truncateID("ab", 8); got != "ab" {
+		t.Fatalf("got %q", got)
+	}
+	if got := truncateID("abcdefghij", 8); got != "abcdefgh" {
+		t.Fatalf("got %q", got)
 	}
 }
 

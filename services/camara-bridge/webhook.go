@@ -23,6 +23,14 @@ type CloudEvent struct {
 }
 
 func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.WebhookSecret == "" {
+		s.log.Error("CAMARA_WEBHOOK_SECRET unset; rejecting all webhooks")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "webhook_secret_unconfigured",
+		})
+		return
+	}
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "read failed"})
@@ -52,7 +60,7 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dup, err := s.deduper.Seen(r.Context(), eventID)
+	dup, err := s.deduper.Exists(r.Context(), eventID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "dedup failed"})
 		return
@@ -63,22 +71,23 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	evidenceType := mapGeofenceEventType(eventType)
+
+	// CAMARA_MODE=simulator always forces evidence label "simulated",
+	// regardless of any mode field in the payload.
 	mode := ModeSimulator
 	if s.cfg.Mode == ModeProvider {
 		mode = ModeProvider
-	}
-	// Prefer explicit mode from payload data when present.
-	var dataObj map[string]any
-	_ = json.Unmarshal(ce.Data, &dataObj)
-	if dataObj != nil {
-		if m, ok := dataObj["mode"].(string); ok && m != "" {
-			if m == "simulated" {
-				mode = "simulated"
-			} else {
-				mode = ModeProvider
+		var dataObj map[string]any
+		_ = json.Unmarshal(ce.Data, &dataObj)
+		if dataObj != nil {
+			if m, ok := dataObj["mode"].(string); ok && m == "simulated" {
+				mode = ModeSimulator
 			}
 		}
 	}
+
+	var dataObj map[string]any
+	_ = json.Unmarshal(ce.Data, &dataObj)
 
 	subID := ""
 	deviceRef := ""
@@ -87,9 +96,9 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 			subID = v
 		}
 		if device, ok := dataObj["device"].(map[string]any); ok {
-			// Hash/opaque: store a truncated non-reversible ref placeholder — do not log phone.
+			// Opaque truncated ref — never log phone numbers.
 			if _, ok := device["phoneNumber"].(string); ok {
-				deviceRef = "device:" + eventID[:8]
+				deviceRef = "device:" + truncateID(eventID, 8)
 			}
 		}
 	}
@@ -119,12 +128,24 @@ func (s *Server) handleCamaraWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "evidence ingest failed"})
 		return
 	}
+	// Mark only after successful ingest so carrier retries remain possible on failure.
+	if err := s.deduper.Mark(r.Context(), eventID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "dedup mark failed"})
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "accepted",
 		"eventId": eventID,
 		"mode":    ev.Mode,
 	})
+}
+
+func truncateID(id string, n int) string {
+	if n <= 0 || len(id) <= n {
+		return id
+	}
+	return id[:n]
 }
 
 func mapGeofenceEventType(t string) string {
