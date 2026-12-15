@@ -9,14 +9,14 @@ import (
 )
 
 var validConsentPurposes = map[string]bool{
-	"live_tracking":           true,
-	"trip_recording":          true,
-	"camara_enrichment":       true,
-	"notifications":           true,
-	"notifications_geofence":  true,
-	"notifications_trust":     true,
-	"notifications_offline":   true,
-	"notifications_sim":       true,
+	"live_tracking":          true,
+	"trip_recording":         true,
+	"camara_enrichment":      true,
+	"notifications":          true,
+	"notifications_geofence": true,
+	"notifications_trust":    true,
+	"notifications_offline":  true,
+	"notifications_sim":      true,
 }
 
 // ListConsents returns consents (OpenAPI: { "consents": [...] }).
