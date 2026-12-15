@@ -13,7 +13,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const variantClass: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-bg hover:brightness-110 shadow-float disabled:opacity-50',
+    'bg-accent text-on-accent hover:brightness-110 shadow-float disabled:opacity-50',
   secondary:
     'bg-surface-elevated text-text border border-border hover:border-accent/40 disabled:opacity-50',
   ghost: 'bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text',

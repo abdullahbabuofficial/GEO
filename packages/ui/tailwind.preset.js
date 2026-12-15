@@ -8,6 +8,7 @@ export default {
         surface: 'var(--surface)',
         'surface-elevated': 'var(--surface-elevated)',
         accent: 'var(--accent)',
+        'on-accent': 'var(--on-accent)',
         'accent-2': 'var(--accent-2)',
         success: 'var(--success)',
         warning: 'var(--warning)',
