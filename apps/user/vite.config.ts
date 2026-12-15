@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 
 export default defineConfig({
+  // Production nginx serves the user PWA under /app/
+  base: process.env.GEO_BASE ?? '/',
   plugins: [
     react(),
     VitePWA({

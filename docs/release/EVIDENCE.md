@@ -1,15 +1,15 @@
-# Release evidence pack (scaffold milestone)
+# Release evidence pack
 
 ## Commands run
 
 ```bash
-export PATH="$HOME/.local/go/bin:$PATH"
-go test ./internal/... ./services/... ./simulators/... ./tests/integration/...
+export PATH="/usr/local/go1.23.4/bin:$PATH"
+go test ./...
 pnpm install
 pnpm --filter @geo/user typecheck && pnpm --filter @geo/user build
-pnpm --filter @geo/admin typecheck
-pnpm --filter @geo/public typecheck
+pnpm --filter @geo/admin typecheck && pnpm --filter @geo/public typecheck
 sudo docker compose -f infrastructure/docker/docker-compose.yml config -q
+make soak   # deps + migrate + healthz + enroll/TTL checks
 ```
 
 ## Results (this environment)
@@ -20,12 +20,14 @@ sudo docker compose -f infrastructure/docker/docker-compose.yml config -q
 | `@geo/user` typecheck + PWA build | PASS (service worker generated) |
 | `@geo/admin` / `@geo/public` typecheck | PASS |
 | Compose config validation | PASS |
-| Docker Engine | Installed; daemon started manually (no systemd) |
-| Go toolchain | Pinned go1.23.4 under `~/.local/go` |
-| Node | 22.x + pnpm 9.15.0 |
+| Compose soak (`make soak`) | PASS — postgres/redis/core/ingest/camara/sim healthy |
+| Live API wiring (TanStack Query) | PASS — primary user/admin/public pages |
+| Terra Draw circle editor | PASS — packages/maps GeofenceDraw |
+| Bugbot P1 security/infra fixes | Addressed in branch commits |
 | CAMARA production | Disabled (simulator) |
+| GitHub Actions | Blocked by account billing / spending limit |
 | iOS compile | Not run (Linux host) |
 
 ## Branch
 
-`cursor/geo-platform-scaffold-930d`
+`cursor/geo-platform-scaffold-930d` — PR https://github.com/abdullahbabuofficial/GEO/pull/1

@@ -12,7 +12,7 @@ Legend: `[x]` done · `[ ]` pending
 - [x] Feature branch `cursor/geo-platform-scaffold-930d`
 - [x] Monorepo directory layout
 - [x] Pinned Go 1.23 / Node 22 / pnpm 9
-- [x] `Makefile` (`bootstrap`, `dev`, `migrate`, `simulate`, `test`, `e2e`, `security`, `verify`)
+- [x] `Makefile` (`bootstrap`, `dev`, `migrate`, `simulate`, `soak`, `test`, `e2e`, `security`, `verify`)
 - [x] `.env.example`, `.gitignore`, `.nvmrc`
 - [x] `AGENTS.md`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`
 - [x] `make bootstrap` succeeds
@@ -21,97 +21,77 @@ Legend: `[x]` done · `[ ]` pending
 
 ## Phase 1 — Foundation & specification (Gate G1)
 
-- [x] `docs/SPEC.md` route inventory + five-state matrices
-- [x] `docs/ARCHITECTURE.md`
-- [x] `docs/DESIGN_SYSTEM.md`
-- [x] `docs/DATABASE.md`
-- [x] `docs/SECURITY.md`, `PRIVACY.md`, `THREAT_MODEL.md`
-- [x] `docs/TEST_PLAN.md`, `DEPLOYMENT.md`, `RUNBOOK.md`
-- [x] `docs/API_CONTRACTS.ts`
-- [x] ADRs 001–005
-- [x] OpenAPI 3.1 + AsyncAPI + JSON schemas
+- [x] Specs, ADRs, OpenAPI/AsyncAPI/schemas
 - [x] Database migrations 001–010 + fixtures
 - [x] Docker Compose, Nginx, Helm, monitoring skeletons
 - [x] CI workflow scaffold
-- [x] Device + CAMARA fixture/simulator scaffolding
+- [x] Device + CAMARA simulator scaffolding
 - [x] `docker compose config` validates
 
 ---
 
 ## Phase 2 — Backend, security, telecom (Gate G2)
 
-- [x] Owner bootstrap (once-only) + setup disable
-- [x] WebAuthn ceremony scaffolds + sessions + admin step-up
-- [x] Recovery code hashing scaffolds
-- [x] Device enroll / confirm / revoke
-- [x] Live-only telemetry ingest + Redis TTL interfaces
+- [x] Owner bootstrap, WebAuthn scaffolds, sessions, admin step-up
+- [x] Device enroll confirm returns `device_id` + one-time `device_token`
+- [x] Live-only telemetry ingest + Redis TTL; revoke clears live keys
 - [x] Opt-in trip durable ack interface
-- [x] Geospatial geofence + movement helpers
-- [x] Confidence engine ruleset v1 + tests
-- [x] CAMARA simulator + bridge webhook auth/dedup
-- [x] Privacy redaction helpers + location `no-store` middleware
-- [x] Go package tests green (`go test ./internal/... ./services/... ./simulators/... ./tests/integration/...`)
-- [x] Compose soak path (`make soak`, `scripts/soak.sh`, `docker-compose.soak.yml`) — auth store still partly memory-backed
-- [ ] Hardware FIDO2 physical-key UX polish
+- [x] Geospatial helpers + confidence engine v1
+- [x] CAMARA simulator + bridge webhook auth/dedup (mark-after-ingest)
+- [x] Privacy redaction + location `no-store`
+- [x] Go package tests green
+- [x] Compose soak (`make soak`) — postgres/redis/core/ingest/camara healthy + migrate
+- [ ] Hardware FIDO2 physical-key UX polish on real authenticators
 
 ---
 
 ## Phase 3 — Application architecture & design system (Gate G3)
 
-- [x] `@geo/ui` tokens, Radix primitives, five-state components, themes
-- [x] `@geo/maps` MapLibre lazy map + accuracy circle
-- [x] `@geo/config` shared routes
-- [x] `apps/public` auth portal routes
-- [x] `apps/user` command center shell (bottom nav + sidebar)
-- [x] `apps/admin` step-up gate + admin routes
-- [x] PWA manifest + service worker (user app build)
-- [x] Five states via `?state=` switcher on routes
+- [x] `@geo/ui` / `@geo/maps` / `@geo/config` / `@geo/api-client`
+- [x] Public / user / admin shells with five-state UI
+- [x] PWA installable build
+- [x] Vite proxies to core-api / ingest-gateway
 - [ ] Live Playwright viewport matrix against running servers (`GEO_E2E_LIVE=1`)
 
 ---
 
 ## Phase 4 — Complete mobile-first PWA (Gate G4)
 
-- [x] Browser geolocation agent (start/pause/stop/record)
-- [x] Map command center with accuracy + recording indicator
-- [x] Device list/detail, enroll, places editor scaffold
-- [x] Trust explanations, alerts, trips + playback page
-- [x] Notifications, privacy, security settings pages
-- [x] Admin health/carriers/subscriptions/events/metrics/audit/backups/config
-- [x] `@geo/user` production build succeeds (installable PWA)
-- [ ] Wire all pages to live APIs (replace remaining mock data)
-- [ ] Terra Draw + self-hosted PMTiles region packs
+- [x] Browser geolocation agent + map recording indicator
+- [x] Wire Home/Devices/Places/Alerts/Trips/Trust/Enroll/Map to live APIs (TanStack Query)
+- [x] Setup/Login public pages wired; admin Overview/Health/Carriers wired
+- [x] Terra Draw circle geofence editor + keyboard coordinate form
+- [x] Production-shaped geofence/trip/alert handlers + Redis live locations + trust
+- [x] Bugbot P1 infra/security fixes (nginx ws routing, geolocation policy, webhook hardening)
+- [ ] Wire remaining Settings/Notifications/Privacy/Security demo pages
+- [ ] Full self-hosted PMTiles region packs
 - [ ] Full a11y axe suite in CI
 
 ---
 
 ## Phase 5 — Native mobile applications (Gate G5)
 
-- [x] Android Kotlin/Compose scaffold (enroll, tracking, permissions, foreground service notes)
-- [x] iOS SwiftUI scaffold (Keychain/Core Location structure; macOS build required)
-- [x] Device load harness under `simulators/devices`
+- [x] Android + iOS scaffolds with permission/stream fixes
+- [x] Device load harness
 - [ ] Physical device validation
-- [ ] CI macOS iOS compile job green
+- [ ] CI macOS iOS compile job
 
 ---
 
 ## Phase 6 — Validation & release (Gate G6)
 
 - [x] Unit/integration Go suites
-- [x] Contract files present; OpenAPI/AsyncAPI checked in
-- [x] Playwright route specs (gated) + viewport smoke scaffold
-- [x] k6 smoke script + accessibility README
-- [x] Helm manifests present
-- [x] Monitoring dashboards without location labels
+- [x] Contract files present
+- [x] Playwright scaffold + soak script evidence
+- [x] Helm + monitoring without location labels
 - [x] `docs/release/EVIDENCE.md` + `LIMITATIONS.md`
 - [ ] Optional 50k-device scale bench
 - [ ] Production deploy (requires explicit authorization)
+- [ ] GitHub Actions green (currently blocked by account billing)
 
 ---
 
 ## Parallelism notes
 
-- Lead owns contracts, docs, lockfiles, TASKS checkboxes, integration merges.
-- A1 apps/packages · A2 core-api/auth · A3 ingest/confidence/geospatial/privacy · A4 camara · A5 mobile · A6 infra/tests.
-
+Lead owns contracts, docs, lockfiles, TASKS checkboxes, integration merges.
 Do not mark a gate complete without verification evidence. Never fabricate readiness for carrier, physical-device, or production hosting.

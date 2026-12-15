@@ -1,41 +1,34 @@
 # GEO Sentinel — Remaining Limitations Report
 
-Generated as Phase 6 release evidence. Do not treat simulated capabilities as production carrier readiness.
+Do not treat simulated capabilities as production carrier readiness.
 
-## Verified in this scaffold
+## Verified
 
-- Monorepo with three Go services, shared internal libraries, Compose/Helm/Nginx skeletons
-- OpenAPI 3.1 + AsyncAPI contracts and JSON schemas
-- Owner bootstrap, WebAuthn ceremony scaffolds, device enrollment/revoke (in-memory + pgx path)
-- Live-only Redis TTL semantics and trip ack-after-commit interfaces
-- Confidence engine ruleset v1 with unit tests
-- CAMARA r4.3-oriented simulator + bridge webhook auth/dedup
-- Installable user PWA with full route inventory and five UI states
-- Android/iOS native source scaffolds (iOS requires macOS to compile)
+- Three Go services + shared libraries; Compose soak healthy
+- OpenAPI/AsyncAPI contracts; migrations applied in soak
+- Owner bootstrap; enroll returns `device_id` + one-time `device_token`
+- Live Redis TTL ≤ 90s; revoke clears live keys; trip ack-after-commit interfaces
+- Confidence engine v1; CAMARA simulator + hardened webhook dedupe
+- Installable PWA with live API wiring for primary routes
+- Terra Draw circle editor; Android/iOS scaffolds with permission/stream fixes
 
-## Explicitly not production-ready yet
+## Remaining gaps
 
 | Area | Limitation |
 |---|---|
-| WebAuthn | Ceremony scaffolds; needs HTTPS RP ID hardening and hardware key UX polish |
-| Live map | Uses browser geolocation + mock/demo feeds; production WS fan-out needs long-run soak |
-| Terra Draw / PMTiles | Editor UI scaffolded; full self-hosted PMTiles region packs not bundled |
-| CAMARA provider | Simulator only — no real telecom credentials |
-| Native | Android/iOS not validated on physical devices in this environment |
-| Scale bench | 50k-device optional benchmark not executed |
-| Backups | Restore drill documented; automated scheduled backups need ops enablement |
-| E2E | Playwright live suite gated on `GEO_E2E_LIVE=1` |
-
-## Privacy assertions held
-
-- Live coordinates designed for Redis TTL ≤ 90s only
-- Trip storage requires explicit recording mode
-- Log redaction helpers reject coordinate/token keys
-- Admin UI and CAMARA UI label **simulated** evidence
+| WebAuthn | Scaffold ceremonies; needs hardware-key polish on HTTPS RP |
+| Settings UX | Notifications/Privacy/Security/Settings still partially demo-driven |
+| PMTiles | Hook documented; region packs not bundled |
+| CAMARA provider | Simulator only |
+| Auth Postgres writes | Some paths still memory-fallback — restart loses owner state until fully wired |
+| Native | No physical-device validation; iOS needs macOS CI |
+| E2E / axe | Specs present; gated on `GEO_E2E_LIVE=1` |
+| Scale bench | Optional 50k-device benchmark not run |
+| GitHub Actions | Account billing blocks runners |
 
 ## External approvals still required
 
 - Production HTTPS hosting / DNS
 - Real CAMARA provider onboarding
-- Physical device QA labs
+- Physical device QA
 - Any public exposure of the private deployment
