@@ -13,24 +13,34 @@ export const APP_ROUTES = {
   home: '/app',
   map: '/app/map',
   devices: '/app/devices',
-  deviceDetail: '/app/devices/:deviceId',
+  deviceDetail: '/app/devices/:id',
+  enroll: '/app/enroll',
   places: '/app/places',
-  placeDetail: '/app/places/:placeId',
+  placesNew: '/app/places/new',
+  placeDetail: '/app/places/:id',
   alerts: '/app/alerts',
+  trust: '/app/trust',
   trips: '/app/trips',
-  more: '/app/more',
+  tripDetail: '/app/trips/:id',
+  notifications: '/app/notifications',
   settings: '/app/settings',
   privacy: '/app/privacy',
+  security: '/app/security',
+  more: '/app/more',
   offline: '/app/offline',
 } as const;
 
 export const ADMIN_ROUTES = {
   home: '/admin',
-  stepUp: '/admin/step-up',
+  health: '/admin/health',
+  carriers: '/admin/carriers',
+  subscriptions: '/admin/subscriptions',
+  events: '/admin/events',
+  metrics: '/admin/metrics',
   audit: '/admin/audit',
-  devices: '/admin/devices',
-  sessions: '/admin/sessions',
-  system: '/admin/system',
+  backups: '/admin/backups',
+  config: '/admin/config',
+  stepUp: '/admin/step-up',
 } as const;
 
 export type PublicRoute = (typeof PUBLIC_ROUTES)[keyof typeof PUBLIC_ROUTES];
@@ -47,10 +57,14 @@ export const APP_NAV = [
 
 export const ADMIN_NAV = [
   { id: 'overview', label: 'Overview', path: ADMIN_ROUTES.home },
+  { id: 'health', label: 'Health', path: ADMIN_ROUTES.health },
+  { id: 'carriers', label: 'Carriers', path: ADMIN_ROUTES.carriers },
+  { id: 'subscriptions', label: 'Subscriptions', path: ADMIN_ROUTES.subscriptions },
+  { id: 'events', label: 'Events', path: ADMIN_ROUTES.events },
+  { id: 'metrics', label: 'Metrics', path: ADMIN_ROUTES.metrics },
   { id: 'audit', label: 'Audit', path: ADMIN_ROUTES.audit },
-  { id: 'devices', label: 'Devices', path: ADMIN_ROUTES.devices },
-  { id: 'sessions', label: 'Sessions', path: ADMIN_ROUTES.sessions },
-  { id: 'system', label: 'System', path: ADMIN_ROUTES.system },
+  { id: 'backups', label: 'Backups', path: ADMIN_ROUTES.backups },
+  { id: 'config', label: 'Config', path: ADMIN_ROUTES.config },
 ] as const;
 
 export function deviceDetailPath(deviceId: string): string {
@@ -59,4 +73,8 @@ export function deviceDetailPath(deviceId: string): string {
 
 export function placeDetailPath(placeId: string): string {
   return `/app/places/${encodeURIComponent(placeId)}`;
+}
+
+export function tripDetailPath(tripId: string): string {
+  return `/app/trips/${encodeURIComponent(tripId)}`;
 }

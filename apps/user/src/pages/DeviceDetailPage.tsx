@@ -5,7 +5,7 @@ import { DemoPage } from '../components/DemoPage';
 import { mockDevices } from '../data/mock';
 
 export function DeviceDetailPage() {
-  const { deviceId } = useParams();
+  const { id: deviceId } = useParams();
   const device = mockDevices.find((d) => d.id === deviceId) ?? mockDevices[0];
 
   return (

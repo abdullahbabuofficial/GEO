@@ -1,0 +1,310 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// MemoryStore is a concurrency-safe in-memory Store for tests and local fallback.
+type MemoryStore struct {
+	mu          sync.RWMutex
+	setup       SetupState
+	owner       *Owner
+	credentials map[string]Credential // by credential uuid
+	credByBytes map[string]string     // hex(credentialID) -> uuid
+	recovery    []RecoveryCode
+	sessions    map[string]Session // by session id
+	sessByHash  map[string]string  // hex(tokenHash) -> session id
+	ceremonies  map[string]Ceremony
+	devices     map[string]Device
+	enrollByHash map[string]string // hex(enrollment hash) -> device id
+}
+
+// NewMemoryStore constructs an empty MemoryStore.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{
+		credentials:  make(map[string]Credential),
+		credByBytes:  make(map[string]string),
+		sessions:     make(map[string]Session),
+		sessByHash:   make(map[string]string),
+		ceremonies:   make(map[string]Ceremony),
+		devices:      make(map[string]Device),
+		enrollByHash: make(map[string]string),
+	}
+}
+
+func keyBytes(b []byte) string { return string(b) }
+
+func (m *MemoryStore) GetSetupState(ctx context.Context) (SetupState, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.setup, nil
+}
+
+func (m *MemoryStore) MarkSetupCompleted(ctx context.Context, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.setup.Completed {
+		return ErrAlreadySetup
+	}
+	t := at
+	m.setup = SetupState{Completed: true, CompletedAt: &t}
+	return nil
+}
+
+func (m *MemoryStore) CreateOwner(ctx context.Context, owner Owner) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owner != nil {
+		return ErrAlreadySetup
+	}
+	cp := owner
+	m.owner = &cp
+	return nil
+}
+
+func (m *MemoryStore) GetOwner(ctx context.Context) (*Owner, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.owner == nil {
+		return nil, ErrNotFound
+	}
+	cp := *m.owner
+	return &cp, nil
+}
+
+func (m *MemoryStore) GetOwnerByID(ctx context.Context, id string) (*Owner, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.owner == nil || m.owner.ID != id {
+		return nil, ErrNotFound
+	}
+	cp := *m.owner
+	return &cp, nil
+}
+
+func (m *MemoryStore) SaveCredential(ctx context.Context, cred Credential) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.credentials[cred.ID] = cred
+	m.credByBytes[keyBytes(cred.CredentialID)] = cred.ID
+	return nil
+}
+
+func (m *MemoryStore) ListCredentials(ctx context.Context, ownerID string) ([]Credential, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Credential, 0)
+	for _, c := range m.credentials {
+		if c.OwnerID == ownerID && c.RevokedAt == nil {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) GetCredentialByCredentialID(ctx context.Context, credentialID []byte) (*Credential, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.credByBytes[keyBytes(credentialID)]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	c := m.credentials[id]
+	return &c, nil
+}
+
+func (m *MemoryStore) SaveRecoveryCodes(ctx context.Context, codes []RecoveryCode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recovery = append(m.recovery, codes...)
+	return nil
+}
+
+func (m *MemoryStore) ConsumeRecoveryCode(ctx context.Context, ownerID string, plaintext string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.recovery {
+		rc := &m.recovery[i]
+		if rc.OwnerID != ownerID || rc.UsedAt != nil {
+			continue
+		}
+		if bcrypt.CompareHashAndPassword(rc.CodeHash, []byte(plaintext)) != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		rc.UsedAt = &now
+		return nil
+	}
+	return ErrInvalidRecovery
+}
+
+func (m *MemoryStore) CreateSession(ctx context.Context, session Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[session.ID] = session
+	m.sessByHash[keyBytes(session.TokenHash)] = session.ID
+	return nil
+}
+
+func (m *MemoryStore) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (*Session, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.sessByHash[keyBytes(tokenHash)]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	s := m.sessions[id]
+	return &s, nil
+}
+
+func (m *MemoryStore) GetSessionByID(ctx context.Context, id string) (*Session, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return &s, nil
+}
+
+func (m *MemoryStore) ListSessions(ctx context.Context, ownerID string) ([]Session, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Session, 0)
+	for _, s := range m.sessions {
+		if s.OwnerID == ownerID && s.RevokedAt == nil {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) RevokeSession(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	s.RevokedAt = &now
+	m.sessions[id] = s
+	return nil
+}
+
+func (m *MemoryStore) RotateSession(ctx context.Context, id string, newTokenHash, newRefreshHash []byte, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return ErrNotFound
+	}
+	delete(m.sessByHash, keyBytes(s.TokenHash))
+	s.TokenHash = newTokenHash
+	s.RefreshTokenHash = newRefreshHash
+	s.ExpiresAt = expiresAt
+	m.sessions[id] = s
+	m.sessByHash[keyBytes(newTokenHash)] = id
+	return nil
+}
+
+func (m *MemoryStore) SetStepUp(ctx context.Context, sessionID string, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[sessionID]
+	if !ok {
+		return ErrNotFound
+	}
+	s.StepUpExpiresAt = &expiresAt
+	m.sessions[sessionID] = s
+	return nil
+}
+
+func (m *MemoryStore) SaveCeremony(ctx context.Context, c Ceremony) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ceremonies[c.ID] = c
+	return nil
+}
+
+func (m *MemoryStore) TakeCeremony(ctx context.Context, id string) (*Ceremony, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.ceremonies[id]
+	if !ok {
+		return nil, ErrCeremonyExpired
+	}
+	delete(m.ceremonies, id)
+	if time.Now().UTC().After(c.ExpiresAt) {
+		return nil, ErrCeremonyExpired
+	}
+	return &c, nil
+}
+
+func (m *MemoryStore) CreateDevice(ctx context.Context, d Device) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.devices[d.ID] = d
+	if len(d.EnrollmentSecretHash) > 0 {
+		m.enrollByHash[keyBytes(d.EnrollmentSecretHash)] = d.ID
+	}
+	return nil
+}
+
+func (m *MemoryStore) GetDevice(ctx context.Context, id string) (*Device, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	d, ok := m.devices[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return &d, nil
+}
+
+func (m *MemoryStore) ListDevices(ctx context.Context, ownerID string) ([]Device, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Device, 0)
+	for _, d := range m.devices {
+		if d.OwnerID == ownerID {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) UpdateDevice(ctx context.Context, d Device) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.devices[d.ID]; !ok {
+		return ErrNotFound
+	}
+	m.devices[d.ID] = d
+	if len(d.EnrollmentSecretHash) > 0 {
+		m.enrollByHash[keyBytes(d.EnrollmentSecretHash)] = d.ID
+	}
+	return nil
+}
+
+func (m *MemoryStore) GetDeviceByEnrollmentTokenHash(ctx context.Context, tokenHash []byte) (*Device, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.enrollByHash[keyBytes(tokenHash)]
+	if !ok {
+		// constant-time-ish scan fallback
+		for _, d := range m.devices {
+			if subtle.ConstantTimeCompare(d.EnrollmentSecretHash, tokenHash) == 1 {
+				cp := d
+				return &cp, nil
+			}
+		}
+		return nil, ErrNotFound
+	}
+	d := m.devices[id]
+	return &d, nil
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GEO Sentinel Agent</string>
+    <string name="notification_channel_tracking">Visible tracking</string>
+    <string name="notification_tracking_title">GEO Sentinel is tracking</string>
+    <string name="notification_tracking_body">Location sharing is active and visible. You can pause or stop anytime in the app.</string>
+    <string name="notification_recording_body">Live tracking + trip recording. Recording is opt-in and can be paused or stopped.</string>
+</resources>
