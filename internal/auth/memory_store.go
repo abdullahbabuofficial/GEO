@@ -208,6 +208,9 @@ func (m *MemoryStore) SaveCredential(ctx context.Context, cred Credential) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := cloneCredential(cred)
+	if prev, ok := m.credByBytes[keyBytes(cp.CredentialID)]; ok && prev != cp.ID {
+		return ErrConflict
+	}
 	m.credentials[cp.ID] = cp
 	m.credByBytes[keyBytes(cp.CredentialID)] = cp.ID
 	return nil
@@ -246,6 +249,11 @@ func (m *MemoryStore) UpdateCredentialSignCount(ctx context.Context, ownerID str
 	c, ok := m.credentials[id]
 	if !ok || c.OwnerID != ownerID || c.RevokedAt != nil {
 		return ErrNotFound
+	}
+	// Compare-and-set under the store lock. A non-zero counter must increase.
+	// A counter that stays zero is a real authenticator value, not a regression.
+	if !(c.SignCount < signCount || (c.SignCount == 0 && signCount == 0)) {
+		return ErrUnauthorized
 	}
 	t := usedAt.UTC()
 	c.SignCount = signCount

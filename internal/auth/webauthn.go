@@ -512,7 +512,7 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 
 	owner, err := s.Store.GetOwnerByID(ctx, c.OwnerID)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, lookupAuthErr(err)
 	}
 	creds, err := s.Store.ListCredentials(ctx, c.OwnerID)
 	if err != nil {
