@@ -24,6 +24,10 @@ func main() {
 	dbConfigured := strings.TrimSpace(os.Getenv("DATABASE_URL")) != ""
 	store, pool, err := auth.OpenStore(ctx)
 	if err != nil {
+		if refuseToStart(err) {
+			logger.Error("refusing to start: runtime role is superuser or bypasses row level security")
+			os.Exit(1)
+		}
 		logger.Error("failed to initialize auth store", "error", err)
 		os.Exit(1)
 	}
@@ -115,6 +119,13 @@ func main() {
 	if rdb != nil {
 		_ = rdb.Close()
 	}
+}
+
+// refuseToStart reports whether the process must exit instead of listening.
+// A database outage is not this case: OpenStore still fails closed, but only
+// a superuser or BYPASSRLS role is the role-bypass refusal.
+func refuseToStart(err error) bool {
+	return errors.Is(err, auth.ErrRoleBypassesRLS)
 }
 
 func isProduction() bool {
