@@ -39,11 +39,50 @@ tags:
   - name: Webhooks
 
 paths:
+  /api/v1/auth/setup/options:
+    post:
+      tags: [Auth]
+      operationId: authSetupOptions
+      summary: Begin the one-time WebAuthn registration ceremony
+      description: >
+        Returns PublicKeyCredentialCreationOptions and a single-use ceremony id.
+        The challenge is stored until it expires or POST /api/v1/auth/setup consumes it.
+        Unavailable after setup completes. Does not register a public account.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCreationOptions"
+        "409":
+          description: Setup already completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /api/v1/auth/setup:
     post:
       tags: [Auth]
       operationId: authSetup
-      summary: One-time owner bootstrap with passkey attestation
+      summary: One-time owner bootstrap with a verified passkey attestation
+      description: >
+        Requires the bootstrap token, the ceremony id from /auth/setup/options, and the
+        authenticator's creation credential. A raw publicKey string is not accepted.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -103,7 +142,13 @@ paths:
     post:
       tags: [Auth]
       operationId: authLoginVerify
-      summary: Verify WebAuthn assertion; establish session or step-up
+      summary: Verify a WebAuthn assertion; establish a session or step-up
+      description: >
+        Requires ceremonyId and the authenticator assertion (credential id, clientDataJSON,
+        authenticatorData, signature, type). A ceremony id alone, or credentialId "scaffold"
+        without a signature, returns 401 and does not set geo_session.
+        Step-up uses the same assertion plus the session cookie. A ceremony id alone does not
+        set step-up; admin routes then return 403 step_up_required.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -123,6 +168,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/register/options:
+    post:
+      tags: [Auth]
+      operationId: authRegisterOptions
+      summary: Begin registration of an additional passkey
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCreationOptions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/auth/register/verify:
+    post:
+      tags: [Auth]
+      operationId: authRegisterVerify
+      summary: Verify a WebAuthn attestation and store the passkey
+      description: >
+        The body is the creation credential (id, rawId, type, response.clientDataJSON,
+        response.attestationObject) plus ceremonyId. A raw publicKey string is not proof.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRegisterVerifyRequest"
+      responses:
+        "201":
+          description: Credential stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, friendlyName]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  friendlyName:
+                    type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
@@ -1391,15 +1496,159 @@ components:
 
     AuthSetupRequest:
       type: object
-      required: [bootstrap_token, display_name, attestation]
+      required: [bootstrap_token, display_name, ceremony_id, attestation]
       properties:
         bootstrap_token:
           type: string
         display_name:
           type: string
+        ceremony_id:
+          type: string
+          format: uuid
+          description: Ceremony id from POST /api/v1/auth/setup/options. ceremonyId is also accepted.
         attestation:
+          $ref: "#/components/schemas/AuthAttestation"
+        credential_id:
+          type: string
+          deprecated: true
+          description: Ignored. Not accepted as proof of possession.
+        public_key:
+          type: string
+          deprecated: true
+          description: Ignored. A raw public key is not an attestation.
+
+    AuthCreationOptions:
+      type: object
+      required: [ceremonyId, challenge, rp, user]
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        challenge:
+          type: string
+          description: base64url-encoded challenge bound to this ceremony.
+        rp:
           type: object
-          additionalProperties: true
+          required: [name, id]
+          properties:
+            name:
+              type: string
+            id:
+              type: string
+              description: Relying party id (GEO_RP_ID).
+        user:
+          type: object
+          required: [id, name, displayName]
+          properties:
+            id:
+              type: string
+              description: base64url user handle.
+            name:
+              type: string
+            displayName:
+              type: string
+        pubKeyCredParams:
+          type: array
+          items:
+            type: object
+            required: [type, alg]
+            properties:
+              type:
+                type: string
+              alg:
+                type: integer
+        timeout:
+          type: integer
+          description: Ceremony lifetime in milliseconds.
+        attestation:
+          type: string
+          description: Attestation conveyance. The server verifies the attestation object.
+
+    AuthAttestationResponse:
+      type: object
+      required: [clientDataJSON, attestationObject]
+      properties:
+        clientDataJSON:
+          type: string
+          description: base64url-encoded clientDataJSON.
+        attestationObject:
+          type: string
+          description: base64url-encoded attestationObject.
+
+    AuthAttestation:
+      type: object
+      description: >
+        WebAuthn PublicKeyCredential returned by navigator.credentials.create().
+        A raw publicKey string is not a credential.
+      required: [id, type, response]
+      properties:
+        id:
+          type: string
+          description: Credential id (base64url).
+        rawId:
+          type: string
+          description: Raw credential id (base64url). Same value as id when following the spec.
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          $ref: "#/components/schemas/AuthAttestationResponse"
+
+    AuthAssertion:
+      type: object
+      description: >
+        Authenticator assertion sent with ceremonyId. Flat fields are the contract.
+        Values are base64url without padding.
+      required: [id, clientDataJSON, authenticatorData, signature, type]
+      properties:
+        id:
+          type: string
+          description: Credential id (base64url).
+        rawId:
+          type: string
+          description: Raw credential id (base64url). Defaults to id when omitted.
+        type:
+          type: string
+          enum: [public-key]
+        clientDataJSON:
+          type: string
+          description: base64url-encoded clientDataJSON.
+        authenticatorData:
+          type: string
+          description: base64url-encoded authenticatorData.
+        signature:
+          type: string
+          description: base64url-encoded signature.
+        userHandle:
+          type: string
+          description: base64url-encoded user handle, when the authenticator returns one.
+
+    AuthRegisterVerifyRequest:
+      type: object
+      required: [ceremonyId, id, type, response]
+      properties:
+        ceremonyId:
+          type: string
+          format: uuid
+        friendlyName:
+          type: string
+        id:
+          type: string
+        rawId:
+          type: string
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          $ref: "#/components/schemas/AuthAttestationResponse"
+        credentialId:
+          type: string
+          deprecated: true
+          description: Ignored as proof.
+        publicKey:
+          type: string
+          deprecated: true
+          description: A raw public key is not accepted as proof.
 
     AuthLoginOptionsRequest:
       type: object
@@ -1436,17 +1685,25 @@ components:
 
     AuthLoginVerifyRequest:
       type: object
-      required: [ceremonyId]
+      required: [ceremonyId, assertion]
       properties:
         ceremonyId:
           type: string
           format: uuid
+        assertion:
+          $ref: "#/components/schemas/AuthAssertion"
         credentialId:
           type: string
+          deprecated: true
+          description: >
+            Not accepted as proof. credentialId "scaffold", or a body with no signature,
+            returns 401 and does not set geo_session.
         sessionId:
           type: string
           format: uuid
-          description: Required for step-up; may be inferred from the session cookie.
+          description: >
+            Optional echo of the session id. Step-up requires the geo_session cookie.
+            If sessionId is sent it must match that cookie; a body session id alone does not elevate.
 
     AuthRecoveryRequest:
       type: object

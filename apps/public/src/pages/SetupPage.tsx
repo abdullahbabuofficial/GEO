@@ -9,6 +9,7 @@ import {
   deriveViewState,
   isApiClientError,
   isSetupCompleted,
+  type AuthAttestation,
   type AuthSetupResponse,
 } from '@geo/api-client';
 import { PUBLIC_ROUTES } from '@geo/config';
@@ -22,24 +23,60 @@ const schema = z.object({
 
 type Values = z.infer<typeof schema>;
 
-async function buildAttestation(): Promise<Record<string, unknown>> {
-  if (typeof window !== 'undefined' && window.PublicKeyCredential) {
-    try {
-      return {
-        type: 'public-key',
-        scaffold: true,
-        clientDataJSON: btoa('geo-sentinel-setup-scaffold'),
-        attestedAt: new Date().toISOString(),
-      };
-    } catch {
-      /* fall through */
-    }
+function bytesToBase64URL(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64URLToBuffer(value: string): ArrayBuffer {
+  const pad = value.length % 4 === 0 ? '' : '='.repeat(4 - (value.length % 4));
+  const b64 = value.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  const bin = atob(b64);
+  const buf = new ArrayBuffer(bin.length);
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return buf;
+}
+
+async function createPasskey(displayName: string): Promise<{ ceremony_id: string; attestation: AuthAttestation }> {
+  if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+    throw new Error('This browser cannot create a passkey.');
   }
+  const options = await api.auth.setupOptions({ display_name: displayName });
+  const cred = (await navigator.credentials.create({
+    publicKey: {
+      challenge: base64URLToBuffer(options.challenge),
+      rp: { name: options.rp.name, id: options.rp.id },
+      user: {
+        id: base64URLToBuffer(options.user.id),
+        name: options.user.name,
+        displayName: options.user.displayName,
+      },
+      pubKeyCredParams: options.pubKeyCredParams.map((param) => ({
+        type: 'public-key' as const,
+        alg: param.alg,
+      })),
+      timeout: options.timeout,
+      attestation: (options.attestation as AttestationConveyancePreference | undefined) ?? 'none',
+    },
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new Error('Passkey creation was cancelled.');
+  const response = cred.response as AuthenticatorAttestationResponse;
   return {
-    type: 'public-key',
-    scaffold: true,
-    clientDataJSON: btoa('geo-sentinel-setup-scaffold'),
-    attestedAt: new Date().toISOString(),
+    ceremony_id: options.ceremonyId,
+    attestation: {
+      id: cred.id,
+      rawId: bytesToBase64URL(cred.rawId),
+      type: cred.type,
+      response: {
+        clientDataJSON: bytesToBase64URL(response.clientDataJSON),
+        attestationObject: bytesToBase64URL(response.attestationObject),
+      },
+    },
   };
 }
 
@@ -61,11 +98,12 @@ export function SetupPage() {
 
   const setupMut = useMutation({
     mutationFn: async (values: Values) => {
-      const attestation = await buildAttestation();
+      const passkey = await createPasskey(values.displayName);
       return api.auth.setup({
         bootstrap_token: values.bootstrapToken,
         display_name: values.displayName,
-        attestation,
+        ceremony_id: passkey.ceremony_id,
+        attestation: passkey.attestation,
       });
     },
     onSuccess: (res) => {
@@ -166,8 +204,9 @@ export function SetupPage() {
             {setupMut.isPending ? 'Creating…' : 'Create owner & register passkey'}
           </Button>
           <p className="text-xs text-text-muted">
-            Posts to <span className="font-mono">POST /api/v1/auth/setup</span> with bootstrap token.
-            Passkey attestation is scaffolded until full WebAuthn create options are available.
+            Posts to <span className="font-mono">POST /api/v1/auth/setup/options</span> then{' '}
+            <span className="font-mono">/setup</span> with the passkey attestation. A raw public key
+            is rejected.
           </p>
         </form>
       )}

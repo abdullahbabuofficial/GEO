@@ -31,6 +31,9 @@ type Store interface {
 	GetOwnerByID(ctx context.Context, id string) (*Owner, error)
 	UpdateOwner(ctx context.Context, owner Owner) error
 
+	// SaveCredential inserts a credential or replaces the row with the same ID.
+	// Sign-count updates are a second save of that credential, so an implementation
+	// must upsert on ID. WP-02's Postgres store should keep that behavior.
 	SaveCredential(ctx context.Context, cred Credential) error
 	ListCredentials(ctx context.Context, ownerID string) ([]Credential, error)
 	GetCredentialByCredentialID(ctx context.Context, credentialID []byte) (*Credential, error)

@@ -137,6 +137,20 @@ func (a *API) ListCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"credentials": out})
 }
 
+// SetupOptions starts the one-time WebAuthn registration ceremony.
+func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		DisplayName string `json:"display_name"`
+	}
+	_ = decodeJSON(r, &body)
+	opts, err := a.Auth.BeginBootstrap(r.Context(), body.DisplayName)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, opts)
+}
+
 // Setup handles POST /api/v1/auth/setup.
 func (a *API) Setup(w http.ResponseWriter, r *http.Request) {
 	var req auth.SetupRequest
@@ -223,8 +237,17 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
 		return
 	}
-	if sess := middleware.SessionFrom(r.Context()); sess != nil && req.SessionID == "" {
-		req.SessionID = sess.ID
+	if cookie := middleware.SessionFrom(r.Context()); cookie != nil {
+		if req.SessionID != "" && req.SessionID != cookie.ID {
+			writeError(w, auth.ErrUnauthorized)
+			return
+		}
+		req.SessionID = cookie.ID
+		req.SessionFromCookie = true
+	} else {
+		// A body session id is not a session cookie and cannot satisfy step-up.
+		req.SessionID = ""
+		req.SessionFromCookie = false
 	}
 	res, err := a.Auth.FinishLogin(r.Context(), req)
 	if err != nil {

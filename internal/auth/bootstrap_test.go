@@ -27,11 +27,7 @@ func TestBootstrapOnceOnly(t *testing.T) {
 	require.True(t, status.SetupRequired)
 	require.False(t, status.SetupCompleted)
 
-	res, err := svc.Bootstrap(ctx, auth.SetupRequest{
-		BootstrapToken: "test-bootstrap-token-abcdef",
-		DisplayName:    "Owner",
-	})
-	require.NoError(t, err)
+	res, _ := mustBootstrap(t, svc, "Owner")
 	require.NotEmpty(t, res.SessionToken)
 	require.NotEmpty(t, res.OwnerID)
 	require.Len(t, res.RecoveryCodes, 10)

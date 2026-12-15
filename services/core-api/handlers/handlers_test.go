@@ -54,21 +54,48 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, cookies
 
 func sessionCookie(rr *httptest.ResponseRecorder) *http.Cookie {
 	for _, c := range rr.Result().Cookies() {
-		if c.Name == "geo_session" {
+		if c.Name == "geo_session" && c.Value != "" {
 			return c
 		}
 	}
 	return nil
 }
 
-func TestBootstrapOnceOnlyHTTP(t *testing.T) {
-	_, _, h := testAPI(t)
-
-	rr := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
+func bootstrapHTTP(t *testing.T, h http.Handler, svc *auth.Service) (*httptest.ResponseRecorder, *auth.SoftwareAuthenticator, *http.Cookie) {
+	t.Helper()
+	optsRR := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup/options", map[string]any{
+		"display_name": "Owner",
 	}, nil)
+	require.Equal(t, http.StatusOK, optsRR.Code, optsRR.Body.String())
+	var opts auth.PublicKeyCredentialCreationOptions
+	require.NoError(t, json.Unmarshal(optsRR.Body.Bytes(), &opts))
+	soft, err := auth.NewSoftwareAuthenticator()
+	require.NoError(t, err)
+	att, err := soft.Create(auth.SoftwareCeremony{
+		RPID:      svc.RPID,
+		Origin:    svc.RPOrigins[0],
+		Challenge: opts.Challenge,
+	})
+	require.NoError(t, err)
+	handle, err := auth.DecodeB64(opts.User.ID)
+	require.NoError(t, err)
+	soft.SetUserHandle(handle)
+	rr := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", auth.SetupRequest{
+		BootstrapToken: svc.BootstrapToken,
+		DisplayName:    "Owner",
+		CeremonyID:     opts.CeremonyID,
+		Attestation:    att,
+	}, nil)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	cookie := sessionCookie(rr)
+	require.NotNil(t, cookie)
+	return rr, soft, cookie
+}
+
+func TestBootstrapOnceOnlyHTTP(t *testing.T) {
+	_, svc, h := testAPI(t)
+
+	rr, _, _ := bootstrapHTTP(t, h, svc)
 	require.Equal(t, http.StatusCreated, rr.Code)
 	require.NotNil(t, sessionCookie(rr))
 
@@ -88,21 +115,14 @@ func TestBootstrapOnceOnlyHTTP(t *testing.T) {
 }
 
 func TestRevokeDeviceHTTP(t *testing.T) {
-	api, _, h := testAPI(t)
+	api, svc, h := testAPI(t)
 	clearedID := ""
 	api.ClearLiveDevice = func(ctx context.Context, deviceID string) error {
 		clearedID = deviceID
 		return nil
 	}
 
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	require.Equal(t, http.StatusCreated, boot.Code)
-	cookie := sessionCookie(boot)
-	require.NotNil(t, cookie)
+	_, _, cookie := bootstrapHTTP(t, h, svc)
 
 	enroll := doJSON(t, h, http.MethodPost, "/api/v1/devices/enroll/start", map[string]string{
 		"label":    "Phone",
@@ -134,25 +154,18 @@ func TestRevokeDeviceHTTP(t *testing.T) {
 }
 
 func TestUnauthorizedLocationDenial(t *testing.T) {
-	_, _, h := testAPI(t)
+	_, svc, h := testAPI(t)
 
 	rr := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, nil)
 	require.Equal(t, http.StatusUnauthorized, rr.Code)
 	require.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
 
 	// Even after setup, missing cookie is denied.
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	require.Equal(t, http.StatusCreated, boot.Code)
+	_, _, cookie := bootstrapHTTP(t, h, svc)
 
 	rr2 := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, nil)
 	require.Equal(t, http.StatusUnauthorized, rr2.Code)
 	require.Equal(t, "no-store", rr2.Header().Get("Cache-Control"))
-
-	cookie := sessionCookie(boot)
 	ok := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, ok.Code)
 	require.Equal(t, "no-store", ok.Header().Get("Cache-Control"))
@@ -165,16 +178,10 @@ func TestUnauthorizedLocationDenial(t *testing.T) {
 }
 
 func TestLiveLocationsEmptyWithoutRedis(t *testing.T) {
-	api, _, h := testAPI(t)
+	api, svc, h := testAPI(t)
 	require.Nil(t, api.Redis)
 
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	cookie := sessionCookie(boot)
-	require.NotNil(t, cookie)
+	_, _, cookie := bootstrapHTTP(t, h, svc)
 
 	rr := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, rr.Code)
@@ -186,14 +193,8 @@ func TestLiveLocationsEmptyWithoutRedis(t *testing.T) {
 }
 
 func TestCreateGeofenceWithGeometry(t *testing.T) {
-	_, _, h := testAPI(t)
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	cookie := sessionCookie(boot)
-	require.NotNil(t, cookie)
+	_, svc, h := testAPI(t)
+	_, _, cookie := bootstrapHTTP(t, h, svc)
 
 	radius := 150.0
 	rr := doJSON(t, h, http.MethodPost, "/api/v1/geofences", map[string]any{
@@ -232,14 +233,8 @@ func TestCreateGeofenceWithGeometry(t *testing.T) {
 }
 
 func TestAlertAck(t *testing.T) {
-	api, _, h := testAPI(t)
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	cookie := sessionCookie(boot)
-	require.NotNil(t, cookie)
+	api, svc, h := testAPI(t)
+	boot, _, cookie := bootstrapHTTP(t, h, svc)
 
 	var me map[string]any
 	require.NoError(t, json.Unmarshal(boot.Body.Bytes(), &me))
@@ -283,13 +278,7 @@ func TestHealthEndpoints(t *testing.T) {
 
 func TestAdminRequiresStepUp(t *testing.T) {
 	_, svc, h := testAPI(t)
-	boot := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]any{
-		"bootstrap_token": "bootstrap-secret-test",
-		"display_name":    "Owner",
-		"attestation":     map[string]any{},
-	}, nil)
-	cookie := sessionCookie(boot)
-	require.NotNil(t, cookie)
+	_, _, cookie := bootstrapHTTP(t, h, svc)
 
 	denied := doJSON(t, h, http.MethodGet, "/api/v1/admin/health", nil, []*http.Cookie{cookie})
 	require.Equal(t, http.StatusForbidden, denied.Code)

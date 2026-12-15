@@ -79,14 +79,18 @@ func (s *Service) BeginRegistration(ctx context.Context, ownerID string) (*Publi
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
 	}
+	return s.creationOptions(id, b64, owner.ID, owner.DisplayName), nil
+}
+
+func (s *Service) creationOptions(id, challengeB64, ownerID, displayName string) *PublicKeyCredentialCreationOptions {
 	return &PublicKeyCredentialCreationOptions{
 		CeremonyID: id,
-		Challenge:  b64,
+		Challenge:  challengeB64,
 		RP:         RelyingParty{Name: "GEO Sentinel", ID: s.RPID},
 		User: WebAuthnUser{
-			ID:          base64.RawURLEncoding.EncodeToString([]byte(owner.ID)),
-			Name:        owner.DisplayName,
-			DisplayName: owner.DisplayName,
+			ID:          base64.RawURLEncoding.EncodeToString([]byte(ownerID)),
+			Name:        displayName,
+			DisplayName: displayName,
 		},
 		PubKeyCredParams: []PubKeyCredParam{
 			{Type: "public-key", Alg: -7},
@@ -94,18 +98,20 @@ func (s *Service) BeginRegistration(ctx context.Context, ownerID string) (*Publi
 		},
 		Timeout:     s.CeremonyTTL.Milliseconds(),
 		Attestation: "none",
-	}, nil
+	}
 }
 
-// FinishRegistrationRequest completes registration (scaffold — stores credential material).
+// FinishRegistrationRequest completes registration with a WebAuthn creation credential.
+// CredentialID and PublicKey are ignored as proof.
 type FinishRegistrationRequest struct {
 	CeremonyID   string `json:"ceremonyId"`
-	CredentialID string `json:"credentialId"`
-	PublicKey    string `json:"publicKey"`
+	CredentialID string `json:"credentialId,omitempty"`
+	PublicKey    string `json:"publicKey,omitempty"`
 	FriendlyName string `json:"friendlyName"`
+	CreationCredential
 }
 
-// FinishRegistration consumes the ceremony and stores the credential.
+// FinishRegistration verifies the attestation and stores the credential.
 func (s *Service) FinishRegistration(ctx context.Context, ownerID string, req FinishRegistrationRequest) (*Credential, error) {
 	c, err := s.Store.TakeCeremony(ctx, req.CeremonyID)
 	if err != nil {
@@ -114,28 +120,15 @@ func (s *Service) FinishRegistration(ctx context.Context, ownerID string, req Fi
 	if c.Kind != CeremonyRegister || c.OwnerID != ownerID {
 		return nil, ErrCeremonyExpired
 	}
-	credID, err := DecodeB64(req.CredentialID)
-	if err != nil || len(credID) == 0 {
-		credID, _ = RandomBytes(32)
+	verified, err := s.verifyAttestation(c, req.CreationCredential)
+	if err != nil {
+		return nil, err
 	}
-	pub, err := DecodeB64(req.PublicKey)
-	if err != nil || len(pub) == 0 {
-		pub = append([]byte(nil), c.Challenge...)
-	}
-	name := req.FriendlyName
-	if name == "" {
-		name = "Passkey"
+	if err := s.credentialIDInUse(ctx, verified.ID); err != nil {
+		return nil, err
 	}
 	now := time.Now().UTC()
-	cred := Credential{
-		ID:              uuid.NewString(),
-		OwnerID:         ownerID,
-		CredentialID:    credID,
-		PublicKey:       pub,
-		AttestationType: "none",
-		FriendlyName:    name,
-		CreatedAt:       now,
-	}
+	cred := credentialFromAttestation(ownerID, req.FriendlyName, verified, now)
 	if err := s.Store.SaveCredential(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -198,11 +191,15 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 }
 
 // FinishLoginRequest completes login or step-up.
+// CredentialID is not proof. Step-up requires SessionFromCookie and a verified assertion.
 type FinishLoginRequest struct {
 	CeremonyID   string `json:"ceremonyId"`
-	CredentialID string `json:"credentialId"`
-	// SessionID required for step-up binding.
-	SessionID string `json:"sessionId,omitempty"`
+	CredentialID string `json:"credentialId,omitempty"`
+	// SessionID is the cookie session. A body value alone does not elevate step-up.
+	SessionID string     `json:"sessionId,omitempty"`
+	Assertion *Assertion `json:"assertion,omitempty"`
+	// SessionFromCookie is set by the HTTP handler when geo_session authenticated this request.
+	SessionFromCookie bool `json:"-"`
 }
 
 // FinishLoginResult holds session issuance for login.
@@ -213,7 +210,8 @@ type FinishLoginResult struct {
 	StepUp       bool
 }
 
-// FinishLogin verifies ceremony presence (scaffold) and issues or elevates a session.
+// FinishLogin verifies a single-use ceremony and a WebAuthn assertion.
+// Login issues one session. Step-up sets step-up on the cookie session only.
 func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*FinishLoginResult, error) {
 	c, err := s.Store.TakeCeremony(ctx, req.CeremonyID)
 	if err != nil {
@@ -222,24 +220,29 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 	if c.Kind != CeremonyLogin && c.Kind != CeremonyStepUp {
 		return nil, ErrCeremonyExpired
 	}
+	if _, ok := req.Assertion.complete(); !ok {
+		return nil, ErrUnauthorized
+	}
 
+	var stepSess *Session
 	if c.StepUp || c.Kind == CeremonyStepUp {
-		if req.SessionID == "" {
-			return nil, ErrInvalidSession
-		}
-		sess, err := s.Store.GetSessionByID(ctx, req.SessionID)
+		stepSess, err = s.stepUpSession(ctx, c, req)
 		if err != nil {
-			return nil, ErrInvalidSession
+			return nil, err
 		}
-		if sess.RevokedAt != nil || time.Now().UTC().After(sess.ExpiresAt) {
-			return nil, ErrSessionExpired
-		}
+	}
+
+	if _, err := s.verifyAssertion(ctx, c, req.Assertion); err != nil {
+		return nil, err
+	}
+
+	if stepSess != nil {
 		exp := time.Now().UTC().Add(s.StepUpTTL)
-		if err := s.Store.SetStepUp(ctx, sess.ID, exp); err != nil {
+		if err := s.Store.SetStepUp(ctx, stepSess.ID, exp); err != nil {
 			return nil, err
 		}
 		return &FinishLoginResult{
-			SessionID: sess.ID,
+			SessionID: stepSess.ID,
 			ExpiresAt: exp,
 			StepUp:    true,
 		}, nil
@@ -272,4 +275,22 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 		SessionID:    sessID,
 		ExpiresAt:    expires,
 	}, nil
+}
+
+// stepUpSession binds a step-up ceremony to the cookie session for the same owner.
+func (s *Service) stepUpSession(ctx context.Context, c *Ceremony, req FinishLoginRequest) (*Session, error) {
+	if !req.SessionFromCookie || req.SessionID == "" {
+		return nil, ErrUnauthorized
+	}
+	sess, err := s.Store.GetSessionByID(ctx, req.SessionID)
+	if err != nil {
+		return nil, ErrInvalidSession
+	}
+	if sess.RevokedAt != nil || time.Now().UTC().After(sess.ExpiresAt) {
+		return nil, ErrSessionExpired
+	}
+	if sess.OwnerID != c.OwnerID {
+		return nil, ErrUnauthorized
+	}
+	return sess, nil
 }

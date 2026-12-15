@@ -6,49 +6,62 @@ import { ADMIN_ROUTES, resolvePublicLoginURL } from '@geo/config';
 import { Button, StateView } from '@geo/ui';
 import { useAdminStore } from '../store/adminStore';
 
-async function runWebAuthnOrScaffold(
-  options: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  try {
-    if (typeof window !== 'undefined' && window.PublicKeyCredential && options.challenge) {
-      const cred = (await navigator.credentials.get({
-        publicKey: options as unknown as PublicKeyCredentialRequestOptions,
-      })) as PublicKeyCredential | null;
-      if (cred) {
-        const assertion = cred.response as AuthenticatorAssertionResponse;
-        return {
-          id: cred.id,
-          type: cred.type,
-          rawId: bufferToBase64(cred.rawId),
-          response: {
-            clientDataJSON: bufferToBase64(assertion.clientDataJSON),
-            authenticatorData: bufferToBase64(assertion.authenticatorData),
-            signature: bufferToBase64(assertion.signature),
-            userHandle: assertion.userHandle
-              ? bufferToBase64(assertion.userHandle)
-              : undefined,
-          },
-        };
-      }
-    }
-  } catch {
-    /* fall through */
-  }
-  return {
-    type: 'public-key',
-    scaffold: true,
-    clientDataJSON: btoa('geo-sentinel-stepup-scaffold'),
-    assertedAt: new Date().toISOString(),
-  };
-}
-
-function bufferToBase64(buf: ArrayBuffer): string {
+function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = '';
   bytes.forEach((b) => {
     binary += String.fromCharCode(b);
   });
-  return btoa(binary);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64URLToBuffer(value: string): ArrayBuffer {
+  const pad = value.length % 4 === 0 ? '' : '='.repeat(4 - (value.length % 4));
+  const b64 = value.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  const bin = atob(b64);
+  const buf = new ArrayBuffer(bin.length);
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return buf;
+}
+
+function toRequestOptions(options: Record<string, unknown>): PublicKeyCredentialRequestOptions {
+  const allow = Array.isArray(options.allowCredentials)
+    ? (options.allowCredentials as Array<{ id?: string }>).map((cred) => ({
+        type: 'public-key' as const,
+        id: base64URLToBuffer(String(cred.id ?? '')),
+      }))
+    : [];
+  return {
+    challenge: base64URLToBuffer(String(options.challenge ?? '')),
+    timeout: typeof options.timeout === 'number' ? options.timeout : undefined,
+    rpId: typeof options.rpId === 'string' ? options.rpId : undefined,
+    allowCredentials: allow,
+    userVerification:
+      (options.userVerification as UserVerificationRequirement | undefined) ?? 'preferred',
+  };
+}
+
+async function runWebAuthn(options: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (typeof window === 'undefined' || !window.PublicKeyCredential || !options.challenge) {
+    throw new Error('This browser cannot use a passkey.');
+  }
+  const cred = (await navigator.credentials.get({
+    publicKey: toRequestOptions(options),
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new Error('Passkey step-up was cancelled.');
+  const assertion = cred.response as AuthenticatorAssertionResponse;
+  return {
+    id: cred.id,
+    type: cred.type,
+    rawId: bytesToBase64URL(cred.rawId),
+    response: {
+      clientDataJSON: bytesToBase64URL(assertion.clientDataJSON),
+      authenticatorData: bytesToBase64URL(assertion.authenticatorData),
+      signature: bytesToBase64URL(assertion.signature),
+      userHandle: assertion.userHandle ? bytesToBase64URL(assertion.userHandle) : undefined,
+    },
+  };
 }
 
 export function StepUpPage() {
@@ -69,7 +82,7 @@ export function StepUpPage() {
       setStatus('Requesting step-up challenge…');
       const begin = await api.auth.loginBegin({ step_up: true });
       setStatus('Waiting for passkey…');
-      const assertion = await runWebAuthnOrScaffold(begin.options);
+      const assertion = await runWebAuthn(begin.options);
       setStatus('Verifying step-up…');
       return api.auth.loginFinish({
         ceremonyId: begin.ceremonyId,

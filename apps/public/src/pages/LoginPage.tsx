@@ -6,53 +6,63 @@ import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
-/**
- * WebAuthn get() when PublicKeyCredentialRequestOptions are usable;
- * otherwise posts scaffold assertion to login/verify for clear UX against core-api.
- */
-async function runWebAuthnOrScaffold(
-  options: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  try {
-    if (typeof window !== 'undefined' && window.PublicKeyCredential && options.challenge) {
-      const cred = (await navigator.credentials.get({
-        publicKey: options as unknown as PublicKeyCredentialRequestOptions,
-      })) as PublicKeyCredential | null;
-      if (cred) {
-        const assertion = cred.response as AuthenticatorAssertionResponse;
-        return {
-          id: cred.id,
-          type: cred.type,
-          rawId: bufferToBase64(cred.rawId),
-          response: {
-            clientDataJSON: bufferToBase64(assertion.clientDataJSON),
-            authenticatorData: bufferToBase64(assertion.authenticatorData),
-            signature: bufferToBase64(assertion.signature),
-            userHandle: assertion.userHandle
-              ? bufferToBase64(assertion.userHandle)
-              : undefined,
-          },
-        };
-      }
-    }
-  } catch {
-    /* fall through to scaffold */
-  }
-  return {
-    type: 'public-key',
-    scaffold: true,
-    clientDataJSON: btoa('geo-sentinel-login-scaffold'),
-    assertedAt: new Date().toISOString(),
-  };
-}
-
-function bufferToBase64(buf: ArrayBuffer): string {
+function bytesToBase64URL(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = '';
   bytes.forEach((b) => {
     binary += String.fromCharCode(b);
   });
-  return btoa(binary);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64URLToBuffer(value: string): ArrayBuffer {
+  const pad = value.length % 4 === 0 ? '' : '='.repeat(4 - (value.length % 4));
+  const b64 = value.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  const bin = atob(b64);
+  const buf = new ArrayBuffer(bin.length);
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return buf;
+}
+
+function toRequestOptions(options: Record<string, unknown>): PublicKeyCredentialRequestOptions {
+  const allow = Array.isArray(options.allowCredentials)
+    ? (options.allowCredentials as Array<{ id?: string }>).map((cred) => ({
+        type: 'public-key' as const,
+        id: base64URLToBuffer(String(cred.id ?? '')),
+      }))
+    : [];
+  return {
+    challenge: base64URLToBuffer(String(options.challenge ?? '')),
+    timeout: typeof options.timeout === 'number' ? options.timeout : undefined,
+    rpId: typeof options.rpId === 'string' ? options.rpId : undefined,
+    allowCredentials: allow,
+    userVerification:
+      (options.userVerification as UserVerificationRequirement | undefined) ?? 'preferred',
+  };
+}
+
+/** WebAuthn get(). A missing authenticator is an error; a scaffold assertion is not sent. */
+async function runWebAuthn(options: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (typeof window === 'undefined' || !window.PublicKeyCredential || !options.challenge) {
+    throw new Error('This browser cannot use a passkey.');
+  }
+  const cred = (await navigator.credentials.get({
+    publicKey: toRequestOptions(options),
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new Error('Passkey sign-in was cancelled.');
+  const assertion = cred.response as AuthenticatorAssertionResponse;
+  return {
+    id: cred.id,
+    type: cred.type,
+    rawId: bytesToBase64URL(cred.rawId),
+    response: {
+      clientDataJSON: bytesToBase64URL(assertion.clientDataJSON),
+      authenticatorData: bytesToBase64URL(assertion.authenticatorData),
+      signature: bytesToBase64URL(assertion.signature),
+      userHandle: assertion.userHandle ? bytesToBase64URL(assertion.userHandle) : undefined,
+    },
+  };
 }
 
 export function LoginPage() {
@@ -64,7 +74,7 @@ export function LoginPage() {
       setStatus('Requesting login options…');
       const begin = await api.auth.loginBegin({ step_up: false });
       setStatus('Waiting for passkey…');
-      const assertion = await runWebAuthnOrScaffold(begin.options);
+      const assertion = await runWebAuthn(begin.options);
       setStatus('Verifying…');
       return api.auth.loginFinish({
         ceremonyId: begin.ceremonyId,
@@ -106,8 +116,8 @@ export function LoginPage() {
       {error ? <p className="mt-3 text-sm text-critical">{error}</p> : null}
       <p className="mt-4 text-sm text-text-muted">
         Calls <span className="font-mono">/api/v1/auth/login/options</span> then{' '}
-        <span className="font-mono">/verify</span>. If the browser cannot complete WebAuthn, a
-        scaffold assertion is sent so the API path is exercisable.
+        <span className="font-mono">/verify</span> with the passkey assertion. A ceremony id alone
+        is rejected.
       </p>
       <p className="mt-4 text-sm text-text-muted">
         Lost access?{' '}

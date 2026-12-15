@@ -80,10 +80,31 @@ export interface PublicKeyCredentialCreationOptionsJSON {
   excludeCredentials?: Array<{ type: "public-key"; id: string }>;
 }
 
+export interface AuthAssertion {
+  id: string;
+  rawId?: string;
+  type: "public-key";
+  clientDataJSON: string;
+  authenticatorData: string;
+  signature: string;
+  userHandle?: string;
+}
+
+export interface AuthAttestation {
+  id: string;
+  rawId?: string;
+  type: "public-key";
+  response: {
+    clientDataJSON: string;
+    attestationObject: string;
+  };
+}
+
 export interface AuthSetupRequest {
   bootstrap_token: string;
   display_name: string;
-  attestation: Record<string, unknown>;
+  ceremony_id: string;
+  attestation: AuthAttestation;
 }
 
 export interface AuthLoginOptionsRequest {
@@ -96,8 +117,9 @@ export interface AuthLoginOptionsResponse {
 }
 
 export interface AuthLoginVerifyRequest {
-  session_challenge_id: UUID;
-  assertion: Record<string, unknown>;
+  ceremonyId: UUID;
+  assertion: AuthAssertion;
+  sessionId?: UUID;
   step_up?: boolean;
 }
 

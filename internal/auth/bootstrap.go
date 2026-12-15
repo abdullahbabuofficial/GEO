@@ -82,14 +82,24 @@ func splitCSV(s string) []string {
 }
 
 // SetupRequest is the one-time owner bootstrap payload.
+// CredentialID and PublicKey are not proof; Attestation must be a WebAuthn creation credential
+// for the ceremony from BeginBootstrap.
 type SetupRequest struct {
-	BootstrapToken string         `json:"bootstrap_token"`
-	DisplayName    string         `json:"display_name"`
-	Attestation    map[string]any `json:"attestation"`
-	// Optional scaffold attestation fields (accepted without full WebAuthn verify).
-	CredentialID string `json:"credential_id"`
-	PublicKey    string `json:"public_key"`
-	FriendlyName string `json:"friendly_name"`
+	BootstrapToken string             `json:"bootstrap_token"`
+	DisplayName    string             `json:"display_name"`
+	CeremonyID     string             `json:"ceremony_id"`
+	CeremonyIDAlt  string             `json:"ceremonyId"`
+	Attestation    CreationCredential `json:"attestation"`
+	CredentialID   string             `json:"credential_id,omitempty"`
+	PublicKey      string             `json:"public_key,omitempty"`
+	FriendlyName   string             `json:"friendly_name,omitempty"`
+}
+
+func (r SetupRequest) ceremonyID() string {
+	if r.CeremonyID != "" {
+		return r.CeremonyID
+	}
+	return r.CeremonyIDAlt
 }
 
 // SetupResult is returned after successful bootstrap.
@@ -119,7 +129,39 @@ func (s *Service) Status(ctx context.Context) (SetupStatus, error) {
 	}, nil
 }
 
-// Bootstrap creates the single owner, stores a scaffold credential, recovery codes,
+// BeginBootstrap starts the one-time WebAuthn registration ceremony.
+// The owner id is reserved on the ceremony so the later attestation binds to it.
+func (s *Service) BeginBootstrap(ctx context.Context, displayName string) (*PublicKeyCredentialCreationOptions, error) {
+	st, err := s.Store.GetSetupState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if st.Completed {
+		return nil, ErrAlreadySetup
+	}
+	if displayName == "" {
+		displayName = "Owner"
+	}
+	raw, b64, err := NewChallenge()
+	if err != nil {
+		return nil, err
+	}
+	ownerID := uuid.NewString()
+	id := uuid.NewString()
+	c := Ceremony{
+		ID:        id,
+		Kind:      CeremonyBootstrap,
+		OwnerID:   ownerID,
+		Challenge: raw,
+		ExpiresAt: time.Now().UTC().Add(s.CeremonyTTL),
+	}
+	if err := s.Store.SaveCeremony(ctx, c); err != nil {
+		return nil, err
+	}
+	return s.creationOptions(id, b64, ownerID, displayName), nil
+}
+
+// Bootstrap creates the single owner from a verified attestation, stores recovery codes,
 // marks setup permanently completed, and issues a session.
 func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult, error) {
 	st, err := s.Store.GetSetupState(ctx)
@@ -140,9 +182,26 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 	if req.DisplayName == "" {
 		req.DisplayName = "Owner"
 	}
+	if req.ceremonyID() == "" {
+		return nil, ErrUnauthorized
+	}
+	c, err := s.Store.TakeCeremony(ctx, req.ceremonyID())
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != CeremonyBootstrap || c.OwnerID == "" {
+		return nil, ErrCeremonyExpired
+	}
+	verified, err := s.verifyAttestation(c, req.Attestation)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.credentialIDInUse(ctx, verified.ID); err != nil {
+		return nil, err
+	}
 
 	now := time.Now().UTC()
-	ownerID := uuid.NewString()
+	ownerID := c.OwnerID
 	owner := Owner{
 		ID:                   ownerID,
 		DisplayName:          req.DisplayName,
@@ -156,31 +215,11 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 		return nil, err
 	}
 
-	credID := []byte(uuid.NewString())
-	pubKey := []byte("scaffold-public-key")
-	if req.CredentialID != "" {
-		if b, err := DecodeB64(req.CredentialID); err == nil {
-			credID = b
-		}
-	}
-	if req.PublicKey != "" {
-		if b, err := DecodeB64(req.PublicKey); err == nil {
-			pubKey = b
-		}
-	}
 	friendly := req.FriendlyName
 	if friendly == "" {
 		friendly = "Primary passkey"
 	}
-	cred := Credential{
-		ID:              uuid.NewString(),
-		OwnerID:         ownerID,
-		CredentialID:    credID,
-		PublicKey:       pubKey,
-		AttestationType: "none",
-		FriendlyName:    friendly,
-		CreatedAt:       now,
-	}
+	cred := credentialFromAttestation(ownerID, friendly, verified, now)
 	if err := s.Store.SaveCredential(ctx, cred); err != nil {
 		return nil, err
 	}

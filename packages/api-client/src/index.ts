@@ -172,10 +172,44 @@ export function isAuthBarrierError(err: unknown): boolean {
   return /step_up/i.test(err.message);
 }
 
+/** WebAuthn creation credential. A raw publicKey string is not an attestation. */
+export interface AuthAttestation {
+  id: string;
+  rawId?: string;
+  type: string;
+  response: {
+    clientDataJSON: string;
+    attestationObject: string;
+  };
+}
+
+/** Flat authenticator assertion sent with ceremonyId. Values are base64url. */
+export interface AuthAssertion {
+  id: string;
+  rawId?: string;
+  type: string;
+  clientDataJSON: string;
+  authenticatorData: string;
+  signature: string;
+  userHandle?: string;
+}
+
+export interface AuthCreationOptions {
+  ceremonyId: string;
+  challenge: string;
+  rp: { name: string; id: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: Array<{ type: string; alg: number }>;
+  timeout?: number;
+  attestation?: string;
+}
+
 export interface AuthSetupRequest {
   bootstrap_token: string;
   display_name: string;
-  attestation: Record<string, unknown>;
+  /** Ceremony id from setupOptions. */
+  ceremony_id: string;
+  attestation: AuthAttestation;
 }
 
 /** Response from POST /auth/setup — includes one-time recovery codes. */
@@ -203,10 +237,14 @@ export interface AuthLoginOptionsResponse {
 
 export interface AuthLoginVerifyRequest {
   ceremonyId: string;
-  credentialId?: string;
+  /**
+   * Authenticator assertion. The client sends id, rawId, type, clientDataJSON,
+   * authenticatorData, and signature. A browser `response` object is flattened.
+   */
+  assertion: AuthAssertion | Record<string, unknown>;
   sessionId?: string;
-  /** Optional WebAuthn assertion payload (scaffold may omit). */
-  assertion?: Record<string, unknown>;
+  /** @deprecated Not proof. "scaffold" is rejected with 401. */
+  credentialId?: string;
   step_up?: boolean;
   /** @deprecated use ceremonyId */
   session_challenge_id?: string;
@@ -496,6 +534,53 @@ function newIdempotencyKey(): string {
   return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function stringField(obj: Record<string, unknown> | undefined, key: string): string {
+  const value = obj?.[key];
+  return typeof value === 'string' ? value : '';
+}
+
+/** Translate standard base64 to unpadded base64url. Already-url-safe input is unchanged. */
+function toBase64URL(value: string): string {
+  return value.trim().replace(/=+$/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+/**
+ * Flatten a browser PublicKeyCredential assertion, or pass through the contract shape.
+ * Returns undefined when the payload has no signature material (the server then 401s).
+ */
+function normalizeAssertion(
+  assertion: AuthAssertion | Record<string, unknown> | undefined,
+): AuthAssertion | undefined {
+  const raw = asRecord(assertion);
+  if (!raw) return undefined;
+  const response = asRecord(raw.response);
+  const id = stringField(raw, 'id') || stringField(raw, 'rawId');
+  const clientDataJSON = stringField(response, 'clientDataJSON') || stringField(raw, 'clientDataJSON');
+  const authenticatorData =
+    stringField(response, 'authenticatorData') || stringField(raw, 'authenticatorData');
+  const signature = stringField(response, 'signature') || stringField(raw, 'signature');
+  const userHandle = stringField(response, 'userHandle') || stringField(raw, 'userHandle');
+  if (!id || !clientDataJSON || !authenticatorData || !signature) return undefined;
+  const type = stringField(raw, 'type') || 'public-key';
+  const rawId = stringField(raw, 'rawId') || id;
+  return {
+    id: toBase64URL(id),
+    rawId: toBase64URL(rawId),
+    type,
+    clientDataJSON: toBase64URL(clientDataJSON),
+    authenticatorData: toBase64URL(authenticatorData),
+    signature: toBase64URL(signature),
+    ...(userHandle ? { userHandle: toBase64URL(userHandle) } : {}),
+  };
+}
+
 function normalizeList<T>(
   raw: Record<string, unknown>,
   keys: string[],
@@ -580,6 +665,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
   return {
     auth: {
       me: () => request<AuthMeResult>('/api/v1/auth/me'),
+      setupOptions: (body?: { display_name?: string }) =>
+        request<AuthCreationOptions>('/api/v1/auth/setup/options', {
+          method: 'POST',
+          json: body ?? {},
+          idempotent: true,
+          csrf: true,
+        }),
       setup: (body: AuthSetupRequest) =>
         request<AuthSetupResponse>('/api/v1/auth/setup', {
           method: 'POST',
@@ -611,17 +703,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
       },
       loginFinish: (body: AuthLoginVerifyRequest) => {
         const ceremonyId = body.ceremonyId || body.session_challenge_id || '';
-        const credentialId =
-          body.credentialId ||
-          (typeof body.assertion?.id === 'string' ? body.assertion.id : undefined) ||
-          'scaffold';
+        const assertion = normalizeAssertion(body.assertion);
         return request<{ sessionId: string; expiresAt: string; stepUp?: boolean }>(
           '/api/v1/auth/login/verify',
           {
             method: 'POST',
             json: {
               ceremonyId,
-              credentialId,
+              ...(assertion ? { assertion } : {}),
               ...(body.sessionId ? { sessionId: body.sessionId } : {}),
             },
             idempotent: true,
@@ -654,9 +743,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
         return { credentials: normalizeList<AuthCredential>(raw, ['credentials', 'items']) };
       },
       registerBegin: () =>
-        request<Record<string, unknown>>('/api/v1/auth/register/options', {
+        request<AuthCreationOptions>('/api/v1/auth/register/options', {
           method: 'POST',
           json: {},
+          idempotent: true,
+          csrf: true,
+        }),
+      registerFinish: (body: {
+        ceremonyId: string;
+        friendlyName?: string;
+        id: string;
+        rawId?: string;
+        type: string;
+        response: { clientDataJSON: string; attestationObject: string };
+      }) =>
+        request<{ id: string; friendlyName: string }>('/api/v1/auth/register/verify', {
+          method: 'POST',
+          json: body,
           idempotent: true,
           csrf: true,
         }),

@@ -66,9 +66,10 @@ type SetupState struct {
 type CeremonyKind string
 
 const (
-	CeremonyRegister CeremonyKind = "register"
-	CeremonyLogin    CeremonyKind = "login"
-	CeremonyStepUp   CeremonyKind = "step_up"
+	CeremonyRegister  CeremonyKind = "register"
+	CeremonyLogin     CeremonyKind = "login"
+	CeremonyStepUp    CeremonyKind = "step_up"
+	CeremonyBootstrap CeremonyKind = "bootstrap"
 )
 
 // Ceremony holds a short-lived WebAuthn challenge.

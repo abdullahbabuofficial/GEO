@@ -18,11 +18,7 @@ func TestRevokeDevice(t *testing.T) {
 		StepUpTTL:      auth.DefaultStepUpTTL(),
 		CeremonyTTL:    auth.DefaultCeremonyTTL(),
 	}
-	boot, err := svc.Bootstrap(ctx, auth.SetupRequest{
-		BootstrapToken: "tok",
-		DisplayName:    "Owner",
-	})
-	require.NoError(t, err)
+	boot, _ := mustBootstrap(t, svc, "Owner")
 
 	enroll, err := svc.StartEnrollment(ctx, boot.OwnerID, auth.EnrollStartRequest{
 		Label:    "Phone",
