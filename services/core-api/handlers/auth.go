@@ -164,7 +164,7 @@ func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
 	if displayName == "" {
 		displayName = body.DisplayNameAlt
 	}
-	opts, err := a.Auth.BeginBootstrap(r.Context(), token, displayName)
+	opts, err := a.Auth.BeginBootstrap(auth.WithClientIP(r.Context(), middleware.ClientIP(r)), token, displayName)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -222,7 +222,9 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	opts, err := a.Auth.BeginRegistration(r.Context(), sess.OwnerID)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	ctx = auth.WithSessionBound(ctx)
+	opts, err := a.Auth.BeginRegistration(ctx, sess.OwnerID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -282,7 +284,11 @@ func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stepUp := req.StepUp || req.StepUpAlt
-	opts, err := a.Auth.BeginLogin(r.Context(), stepUp)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	if stepUp && middleware.SessionFrom(r.Context()) != nil {
+		ctx = auth.WithSessionBound(ctx)
+	}
+	opts, err := a.Auth.BeginLogin(ctx, stepUp)
 	if err != nil {
 		writeError(w, err)
 		return
