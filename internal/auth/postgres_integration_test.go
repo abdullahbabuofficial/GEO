@@ -480,6 +480,11 @@ func TestOpenStoreRejectsSuperuserAndAcceptsAppRole(t *testing.T) {
 
 func TestZZZMigrationDownThenUp(t *testing.T) {
 	ctx := context.Background()
+	// `down` reverts only the latest migration. 012 resets row_security on the
+	// auth functions; 011 drops geo_app and the extra columns.
+	if err := runMigrate(ctx, "down"); err != nil {
+		t.Fatal(err)
+	}
 	if err := runMigrate(ctx, "down"); err != nil {
 		t.Fatal(err)
 	}
