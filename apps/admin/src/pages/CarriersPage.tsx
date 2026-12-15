@@ -1,17 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, deriveViewState, isUnauthorizedError } from '@geo/api-client';
+import { api, deriveViewState, isAuthBarrierError } from '@geo/api-client';
 import { AdminDemoPage } from './AdminDemoPage';
 
 export function CarriersPage() {
   const carriersQ = useQuery({
     queryKey: ['admin', 'carriers'],
     queryFn: () => api.admin.carriers(),
-    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
+    retry: (count, err) => !isAuthBarrierError(err) && count < 2,
   });
 
   const derivedState = deriveViewState([carriersQ], false);
   const data = carriersQ.data;
-  const unauthorized = isUnauthorizedError(carriersQ.error);
+  const authBarrier = isAuthBarrierError(carriersQ.error);
 
   return (
     <AdminDemoPage
@@ -19,7 +19,7 @@ export function CarriersPage() {
       description="CAMARA simulator and provider settings. Simulated evidence is always labeled."
       derivedState={derivedState}
       errorDescription={
-        unauthorized
+        authBarrier
           ? 'Sign in and complete admin step-up to load carrier status.'
           : 'Admin API unreachable.'
       }

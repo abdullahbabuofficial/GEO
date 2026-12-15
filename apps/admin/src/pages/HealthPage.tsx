@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, deriveViewState, isUnauthorizedError } from '@geo/api-client';
+import { api, deriveViewState, isAuthBarrierError } from '@geo/api-client';
 import { AdminDemoPage } from './AdminDemoPage';
 
 function statusClass(status: string) {
@@ -13,11 +13,11 @@ export function HealthPage() {
     queryKey: ['admin', 'health'],
     queryFn: () => api.admin.health(),
     refetchInterval: 30_000,
-    retry: (count, err) => !isUnauthorizedError(err) && count < 2,
+    retry: (count, err) => !isAuthBarrierError(err) && count < 2,
   });
 
   const components = healthQ.data?.components ?? [];
-  const unauthorized = isUnauthorizedError(healthQ.error);
+  const authBarrier = isAuthBarrierError(healthQ.error);
   const derivedState = deriveViewState(
     [healthQ],
     healthQ.isSuccess && components.length === 0,
@@ -29,7 +29,7 @@ export function HealthPage() {
       description="Service readiness and dependency health."
       derivedState={derivedState}
       errorDescription={
-        unauthorized
+        authBarrier
           ? 'Sign in and complete admin step-up to load health.'
           : 'Admin API unreachable.'
       }

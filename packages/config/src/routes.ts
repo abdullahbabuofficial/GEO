@@ -115,3 +115,23 @@ export function resolvePublicSetupURL(): string {
   }
   return PUBLIC_ROUTES.setup;
 }
+
+/**
+ * Absolute user PWA home for split Vite ports (5174) or same-origin nginx (`/app`).
+ */
+export function resolveUserAppURL(path: string = APP_ROUTES.home): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return normalized;
+  const fromEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_USER_URL
+      : undefined;
+  if (fromEnv) {
+    return `${fromEnv.replace(/\/$/, '')}${normalized}`;
+  }
+  const { protocol, hostname, port } = window.location;
+  if (port === '5173' || port === '5175') {
+    return `${protocol}//${hostname}:5174${normalized}`;
+  }
+  return normalized;
+}

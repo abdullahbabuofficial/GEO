@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { api, isApiClientError } from '@geo/api-client';
-import { APP_ROUTES, PUBLIC_ROUTES } from '@geo/config';
+import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
@@ -16,7 +16,6 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 
 export function RecoveryPage() {
-  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -33,11 +32,7 @@ export function RecoveryPage() {
     },
     onSuccess: () => {
       setStatus('Recovery accepted — session restored');
-      try {
-        window.location.assign(APP_ROUTES.home);
-      } catch {
-        navigate(PUBLIC_ROUTES.login);
-      }
+      window.location.assign(resolveUserAppURL());
     },
     onError: (err) => {
       setStatus(null);

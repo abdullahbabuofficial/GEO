@@ -2,7 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, isAuthMe } from '@geo/api-client';
 import { APP_NAV, APP_ROUTES } from '@geo/config';
-import { cn, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Button } from '@geo/ui';
+import { Button, cn, Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from '@geo/ui';
 import { useTheme } from '@geo/ui';
 import { SignInRequired } from '../components/SignInRequired';
 
@@ -54,6 +54,21 @@ export function AppShell() {
     return (
       <div className="flex min-h-full items-center justify-center p-6 text-sm text-text-muted">
         Checking session…
+      </div>
+    );
+  }
+
+  if (meQ.isError) {
+    return (
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-4 p-6">
+        <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">Session check failed</h1>
+        <p className="text-sm text-text-muted">
+          Could not reach the auth service. Check that core-api is running, then retry.
+        </p>
+        <Button variant="secondary" onClick={() => void meQ.refetch()}>
+          Retry
+        </Button>
       </div>
     );
   }
