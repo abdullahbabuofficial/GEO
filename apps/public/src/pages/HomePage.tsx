@@ -13,7 +13,9 @@ export function HomePage() {
   });
 
   const signedInOwner = meQ.isSuccess && isAuthMe(meQ.data) ? meQ.data : null;
-  const setupCompleted = meQ.isSuccess ? isSetupCompleted(meQ.data) : false;
+  const setupIncomplete =
+    meQ.isSuccess && !signedInOwner && !isSetupCompleted(meQ.data);
+  const showAdminConsole = meQ.isSuccess && !setupIncomplete;
 
   return (
     <DemoPage
@@ -53,7 +55,7 @@ export function HomePage() {
                 </h2>
                 {meQ.isSuccess && !signedInOwner ? (
                   <span className="geo-mono rounded border border-border bg-bg/70 px-2 py-0.5 text-[11px] uppercase tracking-wider text-text-muted">
-                    {setupCompleted ? 'Bootstrap sealed' : 'Bootstrap open'}
+                    {setupIncomplete ? 'Bootstrap open' : 'Bootstrap sealed'}
                   </span>
                 ) : null}
               </div>
@@ -67,15 +69,21 @@ export function HomePage() {
               <Button asChild className="min-h-11 flex-1 sm:flex-none">
                 <Link to={PUBLIC_ROUTES.login}>Sign in</Link>
               </Button>
-              {!signedInOwner && !setupCompleted ? (
+              {meQ.isPending ? (
+                <p role="status" className="inline-flex min-h-11 items-center text-sm text-text-muted">
+                  Checking session…
+                </p>
+              ) : null}
+              {setupIncomplete ? (
                 <Button asChild variant="secondary" className="min-h-11 flex-1 sm:flex-none">
                   <Link to={PUBLIC_ROUTES.setup}>First-time setup</Link>
                 </Button>
-              ) : (
+              ) : null}
+              {showAdminConsole ? (
                 <Button asChild variant="secondary" className="min-h-11 flex-1 sm:flex-none">
                   <a href={resolveAdminURL()}>Admin console</a>
                 </Button>
-              )}
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border pt-3 text-sm text-text-muted">
