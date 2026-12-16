@@ -224,7 +224,7 @@ test.describe("Admin & Public Auth Audit Regressions", () => {
     await expect(signIn).toBeVisible();
     const href = await signIn.getAttribute("href");
     expect(href).toBeTruthy();
-    const next = new URL(href!, ADMIN_BASE).searchParams.get("next");
+    const next = new URL(href!, page.url()).searchParams.get("next");
     expect(next).toBe("/admin/audit?cursor=20#row-3");
 
     await page.unroute("**/api/**");
@@ -244,7 +244,12 @@ test.describe("Admin & Public Auth Audit Regressions", () => {
       return jsonRespond(route, {});
     });
 
-    await page.goto(href!, { waitUntil: "networkidle" });
+    // Preview CI serves each app on its own port (4173/4174/4175). A root-relative
+    // /login link is correct for same-origin nginx, but page.goto would otherwise
+    // resolve it against the Playwright baseURL (https://localhost:8443).
+    await page.goto(`${PUBLIC_BASE}/login?next=${encodeURIComponent(next!)}`, {
+      waitUntil: "networkidle",
+    });
     const continueLink = page.getByRole("link", { name: "Continue to Admin console" });
     await expect(continueLink).toBeVisible();
     const destination = new URL((await continueLink.getAttribute("href"))!, PUBLIC_BASE);
