@@ -147,9 +147,19 @@ if (( SOAK_LIVE_TTL_SECONDS < 1 || SOAK_LIVE_TTL_SECONDS > 90 )); then
 fi
 ACK="$("$ATTEST" ingest)"
 echo "$ACK"
-# Read TTL before any other Redis round trip. device_id comes from the ack so
-# we do not open the state file first. A 90s key fails this cap.
-DEVICE_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["device_id"])' "$ACK")"
+# Confirm the ack before touching device_id. A handshake failure has no
+# device_id; reporting that explicitly avoids a KeyError. TTL is still the
+# next Redis call, and it uses the soak cap rather than the .env 90s default.
+DEVICE_ID="$(python3 -c '
+import json, sys
+ack = json.loads(sys.argv[1])
+if ack.get("ok") is not True or ack.get("mode") != "volatile":
+    raise SystemExit("FAIL: expected ingest ack ok=true mode=volatile, got %s" % ack)
+device_id = ack.get("device_id")
+if not device_id:
+    raise SystemExit("FAIL: ingest ack missing device_id: %s" % ack)
+print(device_id)
+' "$ACK")"
 KEY="live:device:${DEVICE_ID}"
 TTL_NOW="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
 echo "redis $KEY ttl=$TTL_NOW soak_cap=$SOAK_LIVE_TTL_SECONDS"

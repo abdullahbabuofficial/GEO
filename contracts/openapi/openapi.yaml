@@ -3160,7 +3160,7 @@ components:
           type: string
           description: |
             verified — the page reaches the genesis row and every hash links.
-            unverified — the page is internally consistent but does not include genesis (a later page exists).
+            unverified — the page is internally consistent but does not include genesis (a later page exists, or retention removed the predecessor).
             integrity_failed — a hash or prev_hash link in the page does not check out.
             empty — the owner has no audit events in this page.
           enum: [verified, unverified, integrity_failed, empty]

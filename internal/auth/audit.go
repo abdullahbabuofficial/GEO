@@ -40,14 +40,18 @@ func ComputeAuditEventHash(prevHash []byte, evt AuditEvent) []byte {
 // VerifyAuditPage turns a newest-first fetch of at most limit+1 rows into the
 // page that is returned and a verification of that page only.
 //
-// The extra row, when the fetch returned limit+1, is a truncation probe. It is
-// not part of the verified window and must not make the page look like it
-// includes genesis. includesGenesis is true only when the returned window
-// reaches the oldest row of the query (no probe row was discarded).
+// The extra row, when the fetch returned limit+1, is a truncation probe. The
+// oldest returned row must still link to that probe, so clearing its PrevHash
+// and recomputing the page cannot look like genesis. includesGenesis is true
+// only when nothing was truncated and the oldest returned row has an empty
+// PrevHash. A retained chain whose predecessor was purged stays internally
+// valid and is not treated as genesis.
 func VerifyAuditPage(fetchedDesc []AuditEvent, limit int) (page []AuditEvent, nextCursor int64, includesGenesis bool, valid bool) {
 	truncated := limit > 0 && len(fetchedDesc) > limit
-	page = fetchedDesc
+	var probe *AuditEvent
 	if truncated {
+		probeCopy := fetchedDesc[limit]
+		probe = &probeCopy
 		page = append([]AuditEvent(nil), fetchedDesc[:limit]...)
 		if len(page) > 0 {
 			nextCursor = page[len(page)-1].ID
@@ -62,8 +66,12 @@ func VerifyAuditPage(fetchedDesc []AuditEvent, limit int) (page []AuditEvent, ne
 	for i := range page {
 		asc[len(page)-1-i] = page[i]
 	}
-	includesGenesis = !truncated
+	oldest := asc[0]
+	includesGenesis = !truncated && len(oldest.PrevHash) == 0
 	valid = VerifyAuditChain(asc, includesGenesis)
+	if truncated && valid && !bytes.Equal(oldest.PrevHash, probe.Hash) {
+		valid = false
+	}
 	return page, nextCursor, includesGenesis, valid
 }
 

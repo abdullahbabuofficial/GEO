@@ -30,7 +30,11 @@ func TestSoakLiveTTLIsSharedAndCheckedImmediately(t *testing.T) {
 	if regexp.MustCompile(`MAX_TTL="\$\{LIVE_LOCATION_TTL_SECONDS:-90\}"`).MatchString(scriptText) {
 		t.Fatal("soak.sh must not cap the live key with the host LIVE_LOCATION_TTL_SECONDS default of 90")
 	}
+	ackFail := regexp.MustCompile(`expected ingest ack ok=true`).FindStringIndex(scriptText)
 	ttlPos := regexp.MustCompile(`redis_cli TTL`).FindStringIndex(scriptText)
+	if ackFail == nil || ttlPos == nil || ackFail[0] > ttlPos[0] {
+		t.Fatal("soak.sh must reject a failed ingest ack before reading Redis TTL or device_id")
+	}
 	adminPos := regexp.MustCompile(`camara-bridge simulated`).FindStringIndex(scriptText)
 	pingPos := regexp.MustCompile(`redis_cli PING`).FindStringIndex(scriptText)
 	if ttlPos == nil || adminPos == nil {

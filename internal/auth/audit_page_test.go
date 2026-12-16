@@ -92,6 +92,39 @@ func TestVerifyAuditPageBoundary(t *testing.T) {
 	}
 }
 
+func TestRetainedChainWithoutGenesisIsUnverified(t *testing.T) {
+	const limit = 3
+	asc := linkedAuditChain(limit + 1)
+	// Drop the genesis row the way retention_purge_audit_events does. The new
+	// oldest row still points at the deleted predecessor, and the survivor set
+	// fits in one page.
+	retained := asc[1:]
+	fetched := newestLimitPlusOne(retained, limit)
+	require.Len(t, fetched, limit)
+	page, cursor, includesGenesis, valid := VerifyAuditPage(fetched, limit)
+	require.False(t, includesGenesis)
+	require.True(t, valid)
+	require.Zero(t, cursor)
+	require.NotEmpty(t, page[len(page)-1].PrevHash)
+	require.Equal(t, "unverified", ChainStatus(page, valid))
+}
+
+func TestTruncatedPageCannotForgeGenesis(t *testing.T) {
+	const limit = 3
+	asc := linkedAuditChain(limit + 2)
+	fetched := newestLimitPlusOne(asc, limit)
+	require.Greater(t, len(fetched), limit)
+	// Rewrite the oldest row that will be returned: empty PrevHash and a
+	// matching hash. The discarded probe row still has the real parent hash.
+	oldestIdx := limit - 1
+	fetched[oldestIdx].PrevHash = nil
+	fetched[oldestIdx].Hash = ComputeAuditEventHash(nil, fetched[oldestIdx])
+	page, _, includesGenesis, valid := VerifyAuditPage(fetched, limit)
+	require.False(t, includesGenesis)
+	require.False(t, valid)
+	require.Equal(t, "integrity_failed", ChainStatus(page, valid))
+}
+
 func TestMemoryStoreAuditPageMatchesBoundary(t *testing.T) {
 	ctx := context.Background()
 	const limit = 3
