@@ -144,14 +144,7 @@ func (a *API) AdminAudit(w http.ResponseWriter, r *http.Request) {
 	if events == nil {
 		events = []auth.AuditEvent{}
 	}
-	chainStatus := "empty"
-	if len(events) > 0 {
-		if verified {
-			chainStatus = "verified"
-		} else {
-			chainStatus = "integrity_failed"
-		}
-	}
+	chainStatus := auth.ChainStatus(events, verified)
 	a.auditAdminAccess(r)
 	out := map[string]any{
 		"events":       events,

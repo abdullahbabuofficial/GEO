@@ -26,6 +26,14 @@
 
 Services: `core-api`, `ingest-gateway`, `camara-bridge`.
 
+### WebAuthn behind nginx or Tailscale
+
+Set `GEO_RP_ID` to the site hostname only, for example `host.tailnet.ts.net`. Do not include a scheme or port.
+
+Set `GEO_RP_ORIGINS` to every browser origin, comma-separated. Omit the port on 443 and 80. Keep it when the browser uses another port, for example `https://host.tailnet.ts.net,https://host.tailnet.ts.net:8443,https://localhost:8443`.
+
+Compose nginx forwards `Host` and `X-Forwarded-Host` as `$host` (lowercased, no port). It appends `:$server_port` only when nginx itself listens on a port other than 80 or 443. A Docker publish of `8443:443` still listens on 443 inside the container, so the forwarded host has no port; the browser `Origin` (`https://localhost:8443`) is what WebAuthn checks and must be listed in `GEO_RP_ORIGINS`. The Helm ingress uses the controller default `$host` and must not be switched to `$http_host`.
+
 ---
 
 ## 3. Configuration
@@ -37,7 +45,7 @@ Critical variables:
 | Variable | Purpose |
 |---|---|
 | `GEO_OWNER_BOOTSTRAP_TOKEN` | One-time setup (empty after use) |
-| `GEO_BASE_URL` / `GEO_RP_ID` / `GEO_RP_ORIGINS` | WebAuthn RP |
+| `GEO_BASE_URL` / `GEO_RP_ID` / `GEO_RP_ORIGINS` | WebAuthn RP. There is no separate `GEO_WEBAUTHN_*` variable. |
 | `DATABASE_URL` | Postgres |
 | `REDIS_URL` | Live state |
 | `LIVE_LOCATION_TTL_SECONDS` | Default `90` |

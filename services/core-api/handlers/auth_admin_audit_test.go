@@ -59,6 +59,21 @@ func TestMeReturnsNoStoreAnd503OnDatabaseOutage(t *testing.T) {
 	require.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
 }
 
+func TestForwardedHostSelectsAllowlistedOriginWhenBrowserOriginIsAbsent(t *testing.T) {
+	_, _, h := testAPI(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup/options", strings.NewReader(`{"bootstrap_token":"`+testBootstrapToken+`","display_name":"Owner"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-Proto", "http")
+	req.Header.Set("X-Forwarded-Host", "localhost")
+	req.Header.Set("X-Forwarded-Port", "5173")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	var opts auth.PublicKeyCredentialCreationOptions
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &opts))
+	require.Equal(t, "localhost", opts.RP.ID)
+}
+
 func TestStepUpOptionsAndVerifyRejectUnauthenticatedCaller(t *testing.T) {
 	_, _, h := testAPI(t)
 	_ = bootstrapOwner(t, h)
@@ -141,8 +156,12 @@ func TestAdminAuditSupportsCursorPaginationAndValidation(t *testing.T) {
 			ChainStatus string            `json:"chain_status"`
 		}
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-		require.Equal(t, "verified", resp.ChainStatus)
 		require.LessOrEqual(t, len(resp.Events), 2)
+		if len(resp.Events) > 0 && len(resp.Events[len(resp.Events)-1].PrevHash) == 0 {
+			require.Equal(t, "verified", resp.ChainStatus)
+		} else if len(resp.Events) > 0 {
+			require.Equal(t, "unverified", resp.ChainStatus, "a page that stops before genesis is not fully verified")
+		}
 		for _, ev := range resp.Events {
 			seen = append(seen, fmt.Sprintf("%d:%s", ev.ID, ev.Action))
 		}

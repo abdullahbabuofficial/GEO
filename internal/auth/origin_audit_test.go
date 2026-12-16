@@ -43,6 +43,42 @@ func TestResolveRPIDForContext(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnauthorized)
 }
 
+func TestForwardedOriginTailscaleHostAndPort(t *testing.T) {
+	const magic = "host.tailnet.ts.net"
+	svc := &Service{
+		RPID: magic,
+		RPOrigins: []string{
+			"https://" + magic,
+			"https://" + magic + ":8443",
+			"http://localhost:8080",
+		},
+	}
+	cases := []struct {
+		name   string
+		proto  string
+		host   string
+		port   string
+		origin string
+		rpID   string
+	}{
+		{name: "magicdns_443", proto: "https", host: magic, port: "443", origin: "https://" + magic, rpID: magic},
+		{name: "magicdns_default_port_omitted", proto: "https", host: magic, port: "", origin: "https://" + magic, rpID: magic},
+		{name: "magicdns_8443_separate_port", proto: "https", host: magic, port: "8443", origin: "https://" + magic + ":8443", rpID: magic},
+		{name: "magicdns_8443_in_host", proto: "https", host: magic + ":8443", port: "", origin: "https://" + magic + ":8443", rpID: magic},
+		{name: "localhost_http_8080", proto: "http", host: "localhost", port: "8080", origin: "http://localhost:8080", rpID: "localhost"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			origin, ok := ForwardedOrigin(tc.proto, tc.host, tc.port)
+			require.True(t, ok)
+			require.Equal(t, tc.origin, origin)
+			rpID, err := svc.ResolveRPIDForContext(WithRequestOrigin(context.Background(), origin))
+			require.NoError(t, err)
+			require.Equal(t, tc.rpID, rpID)
+		})
+	}
+}
+
 func TestMultiOriginBootstrapAndLogin(t *testing.T) {
 	store := NewMemoryStore()
 	svc := &Service{

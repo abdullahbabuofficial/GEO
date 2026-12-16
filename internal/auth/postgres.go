@@ -1144,19 +1144,8 @@ func (p *PostgresStore) ListAuditEventsPage(ctx context.Context, ownerID string,
 		return nil, 0, false, err
 	}
 
-	includesGenesis := limit <= 0 || len(fetchedDesc) <= limit
-	asc := make([]AuditEvent, len(fetchedDesc))
-	for i := range fetchedDesc {
-		asc[len(fetchedDesc)-1-i] = fetchedDesc[i]
-	}
-	valid := VerifyAuditChain(asc, includesGenesis)
-
-	var nextCursor int64
-	if limit > 0 && len(fetchedDesc) > limit {
-		fetchedDesc = fetchedDesc[:limit]
-		nextCursor = fetchedDesc[limit-1].ID
-	}
-	return fetchedDesc, nextCursor, valid, nil
+	page, nextCursor, _, valid := VerifyAuditPage(fetchedDesc, limit)
+	return page, nextCursor, valid, nil
 }
 
 // Ensure PostgresStore implements Store and AuditPager.

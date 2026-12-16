@@ -17,7 +17,7 @@ make soak              # postgres/redis → migrate → services → scripts/soa
 ```
 
 Ports: `8080` core-api, `8081` ingest, `8082` camara-bridge, `8090` simulator, `5432` postgres, `6379` redis.
-Nginx/TLS is available via `make dev` (`--profile tls`).
+Nginx/TLS is available via `make dev` (`--profile tls`). `location = /admin` and `location = /app` redirect with `$is_args$args`, so `/admin?x=1` becomes `/admin/?x=1`. `Host` and `X-Forwarded-Host` use `$host`, plus `:$server_port` only when the listen port is not 80 or 443. Set `GEO_RP_ID` to the hostname (for example `host.tailnet.ts.net`) and `GEO_RP_ORIGINS` to each browser origin, including the port when it is not 443.
 
 `make soak` runs `scripts/soak.sh`, which checks health, readiness, and metrics, then uses `scripts/soakattest` for a WebAuthn bootstrap (or a later login from `.soak/state.json`), a live ingest ack (`ok: true`, `mode: volatile`), a Redis TTL greater than 0 and at most `LIVE_LOCATION_TTL_SECONDS` and 90 seconds, a geofence create/read, and `GET /admin/status` with `evidenceLabel` `simulated`. The soak admin token is `GEO_ADMIN_TOKEN`, or `soak-admin-token` when that variable is unset. `.soak/` holds the passkey state and is gitignored.
 

@@ -650,31 +650,16 @@ func (m *MemoryStore) ListAuditEventsPage(ctx context.Context, ownerID string, l
 			end--
 		}
 	}
-	start := 0
-	hasMore := false
-	if limit > 0 && end > limit+1 {
-		start = end - (limit + 1)
-		hasMore = true
-	} else if limit > 0 && end > limit {
-		hasMore = true
+	filtered := all[:end]
+	fetchedDesc := make([]AuditEvent, 0, len(filtered))
+	for i := len(filtered) - 1; i >= 0; i-- {
+		fetchedDesc = append(fetchedDesc, cloneAuditEvent(filtered[i]))
 	}
-
-	windowAsc := all[start:end]
-	valid := VerifyAuditChain(windowAsc, start == 0)
-
-	count := end
-	if limit > 0 && limit < count {
-		count = limit
+	if limit > 0 && len(fetchedDesc) > limit+1 {
+		fetchedDesc = fetchedDesc[:limit+1]
 	}
-	out := make([]AuditEvent, 0, count)
-	for i := end - 1; i >= end-count; i-- {
-		out = append(out, cloneAuditEvent(all[i]))
-	}
-	var nextCursor int64
-	if hasMore && len(out) > 0 {
-		nextCursor = out[len(out)-1].ID
-	}
-	return out, nextCursor, valid, nil
+	page, nextCursor, _, valid := VerifyAuditPage(fetchedDesc, limit)
+	return page, nextCursor, valid, nil
 }
 
 // Ensure MemoryStore implements Store.

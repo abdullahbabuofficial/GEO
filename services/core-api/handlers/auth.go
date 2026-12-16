@@ -6,11 +6,39 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 )
+
+// requestOrigin prefers the browser Origin header. When it is absent, the
+// origin is rebuilt from X-Forwarded-Proto / X-Forwarded-Host / X-Forwarded-Port,
+// which nginx sets from $host and a non-default listen port.
+func requestOrigin(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		return origin
+	}
+	// No forwarded headers: keep the historical "no request origin" path so
+	// callers without a browser Origin still use the configured GEO_RP_ID.
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if host == "" && proto == "" {
+		return ""
+	}
+	if host == "" {
+		host = r.Host
+	}
+	origin, ok := auth.ForwardedOrigin(proto, host, r.Header.Get("X-Forwarded-Port"))
+	if !ok {
+		return ""
+	}
+	return origin
+}
 
 // Me returns OpenAPI AuthMeResponse when authenticated, else setup status.
 func (a *API) Me(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +203,7 @@ func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := auth.WithRequestOrigin(
 		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
-		r.Header.Get("Origin"),
+		requestOrigin(r),
 	)
 	opts, err := a.Auth.BeginBootstrap(ctx, token, displayName)
 	if err != nil {
@@ -213,7 +241,7 @@ func (a *API) Setup(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := auth.WithRequestOrigin(
 		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
-		r.Header.Get("Origin"),
+		requestOrigin(r),
 	)
 	res, err := a.Auth.Bootstrap(ctx, req)
 	if err != nil {
@@ -241,7 +269,7 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
 	ctx = auth.WithSessionBound(ctx)
-	ctx = auth.WithRequestOrigin(ctx, r.Header.Get("Origin"))
+	ctx = auth.WithRequestOrigin(ctx, requestOrigin(r))
 	opts, err := a.Auth.BeginRegistration(ctx, sess.OwnerID)
 	if err != nil {
 		writeError(w, err)
@@ -277,7 +305,7 @@ func (a *API) RegisterFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := auth.WithRequestOrigin(
 		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
-		r.Header.Get("Origin"),
+		requestOrigin(r),
 	)
 	cred, err := a.Auth.FinishRegistration(ctx, sess.OwnerID, req)
 	if err != nil {
@@ -308,7 +336,7 @@ func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 	stepUp := req.StepUp || req.StepUpAlt
 	ctx := auth.WithRequestOrigin(
 		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
-		r.Header.Get("Origin"),
+		requestOrigin(r),
 	)
 	if stepUp {
 		if _, err := requireSession(r); err != nil {
@@ -381,7 +409,7 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 
 	ctx := auth.WithRequestOrigin(
 		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
-		r.Header.Get("Origin"),
+		requestOrigin(r),
 	)
 	res, err := a.Auth.FinishLogin(ctx, req)
 	if err != nil {
