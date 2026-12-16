@@ -450,9 +450,13 @@ func str(m map[string]any, key string) string {
 	return v
 }
 
+// exitFunc is os.Exit in production. Tests replace it so a failed step can be
+// observed without ending the test process.
+var exitFunc = os.Exit
+
 func fatalf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "soakattest: "+format+"\n", args...)
-	os.Exit(1)
+	exitFunc(1)
 }
 
 // Ensure the ecdsa type stays referenced for key round-trip readers.
