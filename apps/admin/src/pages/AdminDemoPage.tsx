@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { isAuthMe, type AuthMeResult } from '@geo/api-client';
-import { ADMIN_ROUTES, resolvePublicLoginURL } from '@geo/config';
+import { ADMIN_ROUTES, locationReturnPath, resolvePublicLoginURL } from '@geo/config';
 import { StateSwitcher, StateView, useDocumentTitle, type ViewState } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
 import { useAdminStore } from '../store/adminStore';
@@ -64,7 +64,7 @@ export function AdminDemoPage({
     clearStepUp();
     void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     navigate(ADMIN_ROUTES.stepUp, {
-      state: { from: `${location.pathname}${location.search}` },
+      state: { from: locationReturnPath(location) },
     });
   };
 
@@ -73,7 +73,7 @@ export function AdminDemoPage({
     clearStepUp();
     window.location.assign(
       resolvePublicLoginURL({
-        next: `${location.pathname}${location.search}`,
+        next: locationReturnPath(location),
         reason: 'expired',
       }),
     );

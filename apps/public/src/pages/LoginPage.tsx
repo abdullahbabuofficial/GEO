@@ -15,6 +15,7 @@ import {
 import {
   PUBLIC_ROUTES,
   resolveAdminURL,
+  isAdminDestination,
   resolvePostAuthDestination,
   safeReturnPath,
 } from '@geo/config';
@@ -94,7 +95,7 @@ export function LoginPage() {
   const nextSafe = safeReturnPath(params.get('next'));
   const expiredReason = params.get('reason') === 'expired';
   const destination = resolvePostAuthDestination(nextSafe);
-  const isAdminNext = Boolean(nextSafe && (nextSafe === '/admin' || nextSafe.startsWith('/admin/')));
+  const isAdminNext = isAdminDestination(destination);
   const insecureContext = typeof window !== 'undefined' && !window.isSecureContext;
 
   const meQ = useQuery({

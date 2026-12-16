@@ -14,6 +14,7 @@ import {
 import {
   ADMIN_LIVE_NAV,
   ADMIN_ROUTES,
+  locationReturnPath,
   resolvePublicLoginURL,
   resolvePublicRecoveryURL,
   resolvePublicSetupURL,
@@ -525,9 +526,7 @@ export function AdminShell() {
 
   // Unauthenticated or uninitialized visitor: send to sign-in or first-time setup instead of step-up.
   if (meQ.isSuccess && !authenticated) {
-    const returnTarget = isStepUpRoute
-      ? ADMIN_ROUTES.home
-      : `${location.pathname}${location.search}`;
+    const returnTarget = isStepUpRoute ? ADMIN_ROUTES.home : locationReturnPath(location);
     if (!setupCompleted) {
       return (
         <AdminGateView eyebrow="Bootstrap required" title="Owner setup required">
@@ -591,7 +590,7 @@ export function AdminShell() {
         <Navigate
           to={ADMIN_ROUTES.stepUp}
           replace
-          state={{ from: `${location.pathname}${location.search}` }}
+          state={{ from: locationReturnPath(location) }}
         />
       );
     }
@@ -630,7 +629,7 @@ export function AdminShell() {
           {stepUpStatus.tone === 'warning' ? (
             <Link
               to={ADMIN_ROUTES.stepUp}
-              state={{ from: `${location.pathname}${location.search}` }}
+              state={{ from: locationReturnPath(location) }}
               className="mt-1.5 inline-flex min-h-11 items-center text-xs font-medium text-warning underline-offset-2 hover:underline"
             >
               Refresh verification
@@ -748,7 +747,7 @@ export function AdminShell() {
               {stepUpStatus.tone === 'warning' ? (
                 <Link
                   to={ADMIN_ROUTES.stepUp}
-                  state={{ from: `${location.pathname}${location.search}` }}
+                  state={{ from: locationReturnPath(location) }}
                   onClick={() => setDrawerOpen(false)}
                   className="inline-flex min-h-11 items-center text-xs font-medium text-warning underline-offset-2 hover:underline"
                 >

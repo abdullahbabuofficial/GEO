@@ -85,6 +85,28 @@ export function tripDetailPath(tripId: string): string {
   return `/app/trips/${encodeURIComponent(tripId)}`;
 }
 
+/** Current in-app location, including query and hash, for post-auth `next`. */
+export function locationReturnPath(location: {
+  pathname: string;
+  search?: string;
+  hash?: string;
+}): string {
+  return `${location.pathname}${location.search ?? ''}${location.hash ?? ''}`;
+}
+
+/**
+ * True when a resolved post-auth URL's pathname is the admin console.
+ * Query and hash stay on the URL and do not change the surface.
+ */
+export function isAdminDestination(url: string): boolean {
+  try {
+    const { pathname } = new URL(url, 'https://geo.local');
+    return pathname === ADMIN_ROUTES.home || pathname.startsWith(`${ADMIN_ROUTES.home}/`);
+  } catch {
+    return false;
+  }
+}
+
 function readPublicEnv(key: 'VITE_PUBLIC_URL' | 'VITE_USER_URL' | 'VITE_ADMIN_URL'): string | undefined {
   if (typeof import.meta === 'undefined') return undefined;
   return (import.meta as ImportMeta & { env?: Record<string, string> }).env?.[key];

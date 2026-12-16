@@ -205,4 +205,157 @@ test.describe("Admin & Public Auth Audit Regressions", () => {
     await page.goto(`${USER_BASE}/app/more`, { waitUntil: "networkidle" });
     await expect(page.getByRole("link", { name: /Admin console/i })).toBeVisible();
   });
+
+  test("sign-in next round-trips /admin/audit query and hash", async ({ page }) => {
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, {
+          authenticated: false,
+          setup_completed: true,
+          setup_required: false,
+          setup_disabled: true,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+
+    await page.goto(`${ADMIN_BASE}/admin/audit?cursor=20#row-3`, { waitUntil: "networkidle" });
+    const signIn = page.getByRole("link", { name: "Sign in with passkey" });
+    await expect(signIn).toBeVisible();
+    const href = await signIn.getAttribute("href");
+    expect(href).toBeTruthy();
+    const next = new URL(href!, ADMIN_BASE).searchParams.get("next");
+    expect(next).toBe("/admin/audit?cursor=20#row-3");
+
+    await page.unroute("**/api/**");
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, {
+          owner_id: "00000000-0000-4000-8000-000000000001",
+          display_name: "Ada Owner",
+          setup_completed: true,
+          step_up_active: false,
+          theme_preference: "dark",
+          settings: {},
+          session_id: "sess-1",
+          authenticated: true,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+
+    await page.goto(href!, { waitUntil: "networkidle" });
+    const continueLink = page.getByRole("link", { name: "Continue to Admin console" });
+    await expect(continueLink).toBeVisible();
+    const destination = new URL((await continueLink.getAttribute("href"))!, PUBLIC_BASE);
+    expect(destination.pathname).toBe("/admin/audit");
+    expect(destination.search).toBe("?cursor=20");
+    expect(destination.hash).toBe("#row-3");
+
+    await page.unroute("**/api/**");
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, {
+          authenticated: false,
+          setup_completed: true,
+          setup_required: false,
+          setup_disabled: true,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+    await page.goto(`${USER_BASE}/app/security?rebind=1#keys`, { waitUntil: "networkidle" });
+    const userNext = new URL(
+      (await page.getByRole("link", { name: "Passkey sign-in" }).getAttribute("href"))!,
+      USER_BASE,
+    ).searchParams.get("next");
+    expect(userNext).toBe("/app/security?rebind=1#keys");
+  });
+
+  test("login classifies /admin query and hash targets as the admin console", async ({ page }) => {
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, {
+          owner_id: "00000000-0000-4000-8000-000000000001",
+          display_name: "Ada Owner",
+          setup_completed: true,
+          step_up_active: false,
+          theme_preference: "dark",
+          settings: {},
+          session_id: "sess-1",
+          authenticated: true,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+
+    for (const next of ["/admin?filter=x#row-3", "/admin#row-3"]) {
+      await page.goto(`${PUBLIC_BASE}/login?next=${encodeURIComponent(next)}`, {
+        waitUntil: "networkidle",
+      });
+      const adminLink = page.getByRole("link", { name: "Continue to Admin console" });
+      await expect(adminLink).toBeVisible();
+      await expect(page.getByRole("link", { name: "Open command center" })).toHaveCount(0);
+      const destination = new URL((await adminLink.getAttribute("href"))!, PUBLIC_BASE);
+      expect(destination.pathname === "/admin" || destination.pathname === "/admin/").toBe(true);
+      if (next.includes("?")) expect(destination.search).toBe("?filter=x");
+      expect(destination.hash).toBe("#row-3");
+    }
+  });
+
+  test("public home shows first-time setup only when setup is known to be incomplete", async ({
+    page,
+  }) => {
+    let releaseMe: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseMe = resolve;
+    });
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        await gate;
+        return jsonRespond(route, {
+          authenticated: false,
+          setup_completed: false,
+          setup_required: true,
+          setup_disabled: false,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+
+    await page.goto(`${PUBLIC_BASE}/`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("Checking session…")).toBeVisible();
+    await expect(page.getByRole("link", { name: "First-time setup" })).toHaveCount(0);
+    releaseMe();
+    await expect(page.getByRole("link", { name: "First-time setup" })).toBeVisible();
+
+    await page.unroute("**/api/**");
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, { error: { code: "unavailable", message: "down" } }, 503);
+      }
+      return jsonRespond(route, {});
+    });
+    await page.goto(`${PUBLIC_BASE}/`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "First-time setup" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Admin console" })).toHaveCount(0);
+
+    await page.unroute("**/api/**");
+    await page.route("**/api/**", async (route) => {
+      if (route.request().url().includes("/api/v1/auth/me")) {
+        return jsonRespond(route, {
+          authenticated: false,
+          setup_completed: true,
+          setup_required: false,
+          setup_disabled: true,
+        });
+      }
+      return jsonRespond(route, {});
+    });
+    await page.goto(`${PUBLIC_BASE}/`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("link", { name: "First-time setup" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Admin console" })).toBeVisible();
+    await expect(page.getByText("Bootstrap sealed")).toBeVisible();
+  });
 });

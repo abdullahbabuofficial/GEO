@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  isAdminDestination,
+  locationReturnPath,
   resolveAdminURL,
   resolvePostAuthDestination,
   resolvePublicLoginURL,
@@ -42,6 +44,14 @@ describe('@geo/config route resolution and return-path validation', () => {
     assert.equal(resolvePostAuthDestination('/admin#audit'), '/admin/#audit');
     assert.equal(resolvePostAuthDestination('/app/security?rebind=1'), '/app/security?rebind=1');
     assert.equal(resolvePostAuthDestination('//evil.example'), '/app');
+    assert.equal(
+      resolvePostAuthDestination('/admin/audit?cursor=20#row-3'),
+      '/admin/audit?cursor=20#row-3',
+    );
+    assert.equal(
+      resolvePostAuthDestination('/admin/users?filter=x#row-3'),
+      '/admin/users?filter=x#row-3',
+    );
 
     const prevWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
@@ -66,6 +76,52 @@ describe('@geo/config route resolution and return-path validation', () => {
       } else {
         (globalThis as { window?: unknown }).window = prevWindow;
       }
+    }
+  });
+
+  test('locationReturnPath keeps query and hash and round-trips through sign-in next', () => {
+    const target = locationReturnPath({
+      pathname: '/admin/audit',
+      search: '?cursor=20',
+      hash: '#row-3',
+    });
+    assert.equal(target, '/admin/audit?cursor=20#row-3');
+    const login = resolvePublicLoginURL({ next: target, reason: 'expired' });
+    const next = new URL(login, 'https://geo.local').searchParams.get('next');
+    assert.equal(next, '/admin/audit?cursor=20#row-3');
+    assert.equal(resolvePostAuthDestination(next), '/admin/audit?cursor=20#row-3');
+    assert.equal(isAdminDestination(resolvePostAuthDestination(next)), true);
+  });
+
+  test('isAdminDestination uses the parsed pathname, including query-only and hash-only /admin', () => {
+    assert.equal(isAdminDestination(resolvePostAuthDestination('/admin?filter=x#row-3')), true);
+    assert.equal(isAdminDestination(resolvePostAuthDestination('/admin#row-3')), true);
+    assert.equal(isAdminDestination(resolvePostAuthDestination('/admin/audit?cursor=20#row-3')), true);
+    assert.equal(isAdminDestination(resolvePostAuthDestination('/app/map?tab=live#device-1')), false);
+    assert.equal(isAdminDestination(resolvePostAuthDestination('//evil.example')), false);
+    assert.equal(isAdminDestination('/admin.evil.com'), false);
+  });
+
+  test('open redirects and encoded variants fall back to the user app', () => {
+    for (const sample of [
+      'https://evil.com/admin',
+      '//evil.com',
+      '///evil.com',
+      '/\\evil.com',
+      'javascript:alert(1)',
+      'JavaScript:alert(1)',
+      '/javascript:alert(1)',
+      'javascript%3Aalert(1)',
+      '/%2F%2Fevil.com',
+      '/%5C%5Cevil.com',
+      '/%252F%252Fevil.com',
+      '/.//evil.com',
+      '/admin/%2e%2e/%2e%2e/%2f%2fevil.com',
+      '/login',
+      '/setup',
+    ]) {
+      assert.equal(safeReturnPath(sample), null, sample);
+      assert.equal(resolvePostAuthDestination(sample), '/app', sample);
     }
   });
 });
