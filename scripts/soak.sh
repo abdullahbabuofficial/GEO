@@ -138,35 +138,35 @@ go build -o "$ATTEST" ./scripts/soakattest
 "$ATTEST" geofence
 
 echo "==> ingest live point"
+# Same default as infrastructure/docker/docker-compose.soak.yml. This is the
+# ingest container's TTL, not LIVE_LOCATION_TTL_SECONDS from .env (usually 90).
+SOAK_LIVE_TTL_SECONDS="${SOAK_LIVE_TTL_SECONDS:-15}"
+if (( SOAK_LIVE_TTL_SECONDS < 1 || SOAK_LIVE_TTL_SECONDS > 90 )); then
+  echo "FAIL: SOAK_LIVE_TTL_SECONDS=$SOAK_LIVE_TTL_SECONDS must be 1..90" >&2
+  exit 1
+fi
 ACK="$("$ATTEST" ingest)"
 echo "$ACK"
+# Read TTL before any other Redis round trip. device_id comes from the ack so
+# we do not open the state file first. A 90s key fails this cap.
+DEVICE_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["device_id"])' "$ACK")"
+KEY="live:device:${DEVICE_ID}"
+TTL_NOW="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
+echo "redis $KEY ttl=$TTL_NOW soak_cap=$SOAK_LIVE_TTL_SECONDS"
 python3 -c '
 import json, sys
 ack = json.loads(sys.argv[1])
+ttl = int(sys.argv[2])
+cap = int(sys.argv[3])
 if ack.get("ok") is not True or ack.get("mode") != "volatile":
     raise SystemExit("FAIL: expected ingest ack ok=true mode=volatile, got %s" % ack)
 print("OK   ingest ack ok=true mode=volatile")
-' "$ACK"
-
-if [[ "$(redis_cli PING | tr -d '[:space:]')" != "PONG" ]]; then
-  echo "FAIL: authenticated Redis PING failed" >&2
-  exit 1
-fi
-DEVICE_ID="$(python3 -c 'import json,os; print(json.load(open(os.environ["SOAK_STATE_FILE"]))["device_id"])')"
-KEY="live:device:${DEVICE_ID}"
-TTL_NOW="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
-MAX_TTL="${LIVE_LOCATION_TTL_SECONDS:-90}"
-echo "redis $KEY ttl=$TTL_NOW cap=$MAX_TTL"
-python3 -c '
-import os, sys
-ttl = int(sys.argv[1])
-cap = int(sys.argv[2])
 if ttl <= 0:
-    raise SystemExit("FAIL: live key missing or expired (ttl=%s)" % ttl)
+    raise SystemExit("FAIL: live key missing or expired before TTL read (ttl=%s); raise SOAK_LIVE_TTL_SECONDS before make soak" % ttl)
 if ttl > cap or ttl > 90:
-    raise SystemExit("FAIL: live TTL %s exceeds cap %s or 90s" % (ttl, cap))
-print("OK   live TTL %s is > 0 and <= %s and <= 90" % (ttl, cap))
-' "$TTL_NOW" "$MAX_TTL"
+    raise SystemExit("FAIL: live TTL %s exceeds soak cap %s or 90s (a .env 90s write must not pass)" % (ttl, cap))
+print("OK   live TTL %s is > 0 and <= soak cap %s and <= 90" % (ttl, cap))
+' "$ACK" "$TTL_NOW" "$SOAK_LIVE_TTL_SECONDS"
 
 echo "==> camara-bridge simulated evidence label"
 ADMIN_TOKEN="${GEO_ADMIN_TOKEN:-soak-admin-token}"

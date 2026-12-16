@@ -29,8 +29,10 @@ services:
       - "127.0.0.1:8081:8081"
     environment:
       DATABASE_URL: ${APP_DATABASE_URL:-postgres://geo_app:geo_app_dev_change_me@postgres:5432/geo_sentinel?sslmode=disable}
-      # Hardcoded short TTL for soak Redis expiry checks (ignore .env 90s default).
-      LIVE_LOCATION_TTL_SECONDS: "3"
+      # Must match scripts/soak.sh SOAK_LIVE_TTL_SECONDS (default 15).
+      # Short enough to prove this is not the .env 90s default, long enough
+      # that one redis-cli or compose exec still sees the key.
+      LIVE_LOCATION_TTL_SECONDS: ${SOAK_LIVE_TTL_SECONDS:-15}
       INGEST_DEVICE_SECRETS: ${INGEST_DEVICE_SECRETS:-soak-device:soak-secret}
 
   camara-bridge:
