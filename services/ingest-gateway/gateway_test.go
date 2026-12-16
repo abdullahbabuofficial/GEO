@@ -1097,6 +1097,151 @@ func TestHealthzReadyzAndMetrics(t *testing.T) {
 	}
 }
 
+type dbOutageStore struct {
+	*auth.MemoryStore
+	sessionErr error
+	deviceErr  error
+}
+
+func (s dbOutageStore) GetSessionByTokenHash(ctx context.Context, hash []byte) (*auth.Session, error) {
+	if s.sessionErr != nil {
+		return nil, s.sessionErr
+	}
+	return s.MemoryStore.GetSessionByTokenHash(ctx, hash)
+}
+
+func (s dbOutageStore) GetDevice(ctx context.Context, id string) (*auth.Device, error) {
+	if s.deviceErr != nil {
+		return nil, s.deviceErr
+	}
+	return s.MemoryStore.GetDevice(ctx, id)
+}
+
+type lookupErr struct{ err error }
+
+func (l lookupErr) GetDeviceRecord(context.Context, string) (*DeviceRecord, error) {
+	return nil, l.err
+}
+
+func TestTelemetryHandshakeDatabaseOutageIs503(t *testing.T) {
+	g := testGateway(t)
+	g.DeviceAuth = NewDeviceAuth(nil)
+	g.DeviceAuth.Lookup = lookupErr{err: errors.New("dial tcp 127.0.0.1:5432: connect: connection refused")}
+	srv := httptest.NewServer(NewRouter(g))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/ws/v1/telemetry", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Device-Id", "dev-down")
+	req.Header.Set("X-Device-Session", "sess")
+	req.Header.Set("X-Device-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Device-Signature", "abcd")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status %d body %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "database_unavailable") {
+		t.Fatalf("body %s", body)
+	}
+}
+
+func TestTelemetryHandshakeUnknownDeviceStays401(t *testing.T) {
+	g := testGateway(t)
+	g.DeviceAuth = NewDeviceAuth(nil)
+	g.DeviceAuth.Lookup = lookupErr{err: auth.ErrNotFound}
+	srv := httptest.NewServer(NewRouter(g))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/ws/v1/telemetry", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Device-Id", "missing")
+	req.Header.Set("X-Device-Session", "sess")
+	req.Header.Set("X-Device-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Device-Signature", "abcd")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestRecordingControlDatabaseOutageIs503AndMissingSessionStays401(t *testing.T) {
+	base := auth.NewMemoryStore()
+	ownerID := "11111111-cafe-1111-1111-111111111111"
+	devID := "22222222-cafe-2222-2222-222222222222"
+	token := seedOwnerDeviceSession(t, base, ownerID, devID, []byte("secret"), auth.DeviceActive)
+
+	down := dbOutageStore{
+		MemoryStore: base,
+		sessionErr:  errors.New("dial tcp 127.0.0.1:5432: connect: connection refused"),
+	}
+	g := testGateway(t)
+	g.AuthStore = down
+	srv := httptest.NewServer(NewRouter(g))
+	t.Cleanup(srv.Close)
+
+	post := func(cookie string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/devices/"+devID+"/recording/start", strings.NewReader(`{"trip_id":"trip-1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "geo_session", Value: cookie})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	outage := post(token)
+	body, _ := io.ReadAll(outage.Body)
+	outage.Body.Close()
+	if outage.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("outage status %d body %s", outage.StatusCode, body)
+	}
+
+	g.AuthStore = base
+	missing := post("not-a-session")
+	missing.Body.Close()
+	if missing.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("missing session status %d", missing.StatusCode)
+	}
+
+	anon := post("")
+	anon.Body.Close()
+	if anon.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous status %d", anon.StatusCode)
+	}
+
+	deviceDown := dbOutageStore{
+		MemoryStore: base,
+		deviceErr:   errors.New("dial tcp 127.0.0.1:5432: connect: connection refused"),
+	}
+	g.AuthStore = deviceDown
+	devResp := post(token)
+	devBody, _ := io.ReadAll(devResp.Body)
+	devResp.Body.Close()
+	if devResp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("device lookup status %d body %s", devResp.StatusCode, devBody)
+	}
+}
+
 func TestLiveWSUnauthorized(t *testing.T) {
 	g := testGateway(t)
 	srv := httptest.NewServer(NewRouter(g))

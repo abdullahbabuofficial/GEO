@@ -13,6 +13,8 @@ import (
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/handlers"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -705,4 +707,55 @@ func TestDBUnavailableMapsTo503(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
 	require.Contains(t, rr.Body.String(), "service_unavailable")
 	require.Contains(t, rr.Body.String(), "database_unavailable")
+}
+
+func TestLiveLocationsRedisOutageIs503AndEmptyKeyStays200(t *testing.T) {
+	api, _, h := testAPI(t)
+	boot := bootstrapOwner(t, h)
+
+	enroll := doJSON(t, h, http.MethodPost, "/api/v1/devices/enroll/start", map[string]string{
+		"label":    "Phone",
+		"platform": "android",
+	}, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusCreated, enroll.Code)
+	var enrollBody struct {
+		DeviceID        string `json:"device_id"`
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	require.NoError(t, json.Unmarshal(enroll.Body.Bytes(), &enrollBody))
+	confirm := doJSON(t, h, http.MethodPost, "/api/v1/devices/enroll/confirm", map[string]string{
+		"enrollment_token":  enrollBody.EnrollmentToken,
+		"device_public_key": auth.EncodeB64([]byte("pubkey")),
+	}, nil)
+	require.Equal(t, http.StatusOK, confirm.Code)
+	grant := doJSON(t, h, http.MethodPut, "/api/v1/consents", map[string]any{
+		"purpose": "live_tracking",
+		"granted": true,
+		"version": "1",
+	}, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusOK, grant.Code)
+
+	mr := miniredis.RunT(t)
+	api.Redis = redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = api.Redis.Close() })
+
+	empty := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusOK, empty.Code)
+	require.Equal(t, "no-store", empty.Header().Get("Cache-Control"))
+	var body struct {
+		Points []any `json:"points"`
+	}
+	require.NoError(t, json.Unmarshal(empty.Body.Bytes(), &body))
+	require.Empty(t, body.Points)
+
+	mr.Close()
+	down := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusServiceUnavailable, down.Code)
+	require.Equal(t, "no-store", down.Header().Get("Cache-Control"))
+	require.Contains(t, down.Body.String(), "service_unavailable")
+	require.Contains(t, down.Body.String(), "redis_unavailable")
+
+	one := doJSON(t, h, http.MethodGet, "/api/v1/locations/devices/"+enrollBody.DeviceID, nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusServiceUnavailable, one.Code)
+	require.Contains(t, one.Body.String(), "redis_unavailable")
 }

@@ -129,27 +129,67 @@ curl -fsS -H "Content-Type: application/json" \
   "$SIM_URL/simulate/device-location" >"$TMP_DIR/sim.json"
 echo "OK   simulator path"
 
-echo "==> Redis live key TTL expiry (authenticated)"
+echo "==> WebAuthn bootstrap or login, consent, enroll"
+SOAK_STATE_FILE="${SOAK_STATE_FILE:-$ROOT/.soak/state.json}"
+export SOAK_STATE_FILE
+ATTEST="$TMP_DIR/soakattest"
+go build -o "$ATTEST" ./scripts/soakattest
+"$ATTEST" session
+"$ATTEST" geofence
+
+echo "==> ingest live point"
+ACK="$("$ATTEST" ingest)"
+echo "$ACK"
+python3 -c '
+import json, sys
+ack = json.loads(sys.argv[1])
+if ack.get("ok") is not True or ack.get("mode") != "volatile":
+    raise SystemExit("FAIL: expected ingest ack ok=true mode=volatile, got %s" % ack)
+print("OK   ingest ack ok=true mode=volatile")
+' "$ACK"
+
 if [[ "$(redis_cli PING | tr -d '[:space:]')" != "PONG" ]]; then
   echo "FAIL: authenticated Redis PING failed" >&2
   exit 1
 fi
-TTL_SEC="${SOAK_REDIS_TTL_SECONDS:-3}"
+DEVICE_ID="$(python3 -c 'import json,os; print(json.load(open(os.environ["SOAK_STATE_FILE"]))["device_id"])')"
 KEY="live:device:${DEVICE_ID}"
-redis_cli SET "$KEY" "{\"device_id\":\"$DEVICE_ID\",\"lat\":37.77,\"lon\":-122.42,\"updated_at\":\"soak\"}" EX "$TTL_SEC" >/dev/null
-EXISTS_BEFORE="$(redis_cli EXISTS "$KEY" | tr -d '[:space:]')"
-TTL_BEFORE="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
-echo "redis $KEY exists=$EXISTS_BEFORE ttl=$TTL_BEFORE"
-if [[ "$EXISTS_BEFORE" != "1" ]]; then
-  echo "FAIL: expected redis key after SET" >&2
+TTL_NOW="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
+MAX_TTL="${LIVE_LOCATION_TTL_SECONDS:-90}"
+echo "redis $KEY ttl=$TTL_NOW cap=$MAX_TTL"
+python3 -c '
+import os, sys
+ttl = int(sys.argv[1])
+cap = int(sys.argv[2])
+if ttl <= 0:
+    raise SystemExit("FAIL: live key missing or expired (ttl=%s)" % ttl)
+if ttl > cap or ttl > 90:
+    raise SystemExit("FAIL: live TTL %s exceeds cap %s or 90s" % (ttl, cap))
+print("OK   live TTL %s is > 0 and <= %s and <= 90" % (ttl, cap))
+' "$TTL_NOW" "$MAX_TTL"
+
+echo "==> camara-bridge simulated evidence label"
+ADMIN_TOKEN="${GEO_ADMIN_TOKEN:-soak-admin-token}"
+if [[ -z "$ADMIN_TOKEN" ]]; then
+  echo "FAIL: GEO_ADMIN_TOKEN is empty" >&2
   exit 1
 fi
-sleep $((TTL_SEC + 2))
-EXISTS_AFTER="$(redis_cli EXISTS "$KEY" | tr -d '[:space:]')"
-echo "redis $KEY exists_after=$EXISTS_AFTER"
-if [[ "$EXISTS_AFTER" != "0" ]]; then
-  echo "FAIL: expected redis key to expire" >&2
+admin_code="$(curl -sS -o "$TMP_DIR/admin-status.json" -w '%{http_code}' \
+  -H "X-Geo-Admin-Token: $ADMIN_TOKEN" \
+  "$BRIDGE_URL/admin/status")"
+if [[ "$admin_code" != "200" ]]; then
+  echo "FAIL: expected 200 from $BRIDGE_URL/admin/status, got HTTP $admin_code" >&2
+  cat "$TMP_DIR/admin-status.json" >&2 || true
   exit 1
 fi
+python3 - "$TMP_DIR/admin-status.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+label = data.get("evidenceLabel")
+if label != "simulated":
+    raise SystemExit(f"FAIL: evidenceLabel={label!r}, expected 'simulated'")
+print("OK   evidenceLabel=simulated")
+PY
 
 echo "==> soak OK"

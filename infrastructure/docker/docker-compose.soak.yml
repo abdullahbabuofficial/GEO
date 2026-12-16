@@ -36,6 +36,9 @@ services:
   camara-bridge:
     ports:
       - "127.0.0.1:8082:8082"
+    environment:
+      # Dev-only label probe token. A real .env value overrides this.
+      GEO_ADMIN_TOKEN: ${GEO_ADMIN_TOKEN:-soak-admin-token}
 
   camara-simulator:
     ports:

@@ -36,7 +36,11 @@ func (a *API) TrustAssessments(w http.ResponseWriter, r *http.Request) {
 
 	deviceFilter := strings.TrimSpace(r.URL.Query().Get("device_id"))
 	now := time.Now().UTC()
-	points := a.loadLivePoints(r.Context(), sess.OwnerID, now)
+	points, err := a.loadLivePoints(r.Context(), sess.OwnerID, now)
+	if err != nil {
+		writeLiveReadError(w, err)
+		return
+	}
 
 	var camaraRows []CamaraEvidenceRecord
 	if a.DB != nil && len(points) > 0 {

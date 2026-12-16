@@ -1320,6 +1320,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     locations: {
+      // 200 points:[] is a genuine empty set. HTTP 503 code service_unavailable
+      // message redis_unavailable means the live store could not be read.
       live: () => request<LiveLocationResponse>('/api/v1/locations/live'),
     },
 

@@ -6,6 +6,7 @@
 *.key
 bootstrap.token
 .secrets/
+.soak/
 
 # Dependencies
 node_modules/

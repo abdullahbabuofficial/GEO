@@ -397,6 +397,22 @@ describe('UXP-09 & UXP-11 error classifiers (consent_denied, 503, offline)', () 
       () => unavailableClient.auth.me(),
       (err: unknown) => isServiceUnavailable(err) && !isOfflineError(err),
     );
+
+    const liveDown = createApiClient({
+      fetch: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'service_unavailable', message: 'redis_unavailable' } }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+    await assert.rejects(
+      () => liveDown.locations.live(),
+      (err: unknown) =>
+        err instanceof ApiClientError &&
+        err.status === 503 &&
+        err.code === 'service_unavailable' &&
+        err.message === 'redis_unavailable',
+    );
   });
 });
 

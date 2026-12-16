@@ -18,3 +18,23 @@ make soak              # postgres/redis → migrate → services → scripts/soa
 
 Ports: `8080` core-api, `8081` ingest, `8082` camara-bridge, `8090` simulator, `5432` postgres, `6379` redis.
 Nginx/TLS is available via `make dev` (`--profile tls`).
+
+`make soak` runs `scripts/soak.sh`, which checks health, readiness, and metrics, then uses `scripts/soakattest` for a WebAuthn bootstrap (or a later login from `.soak/state.json`), a live ingest ack (`ok: true`, `mode: volatile`), a Redis TTL greater than 0 and at most `LIVE_LOCATION_TTL_SECONDS` and 90 seconds, a geofence create/read, and `GET /admin/status` with `evidenceLabel` `simulated`. The soak admin token is `GEO_ADMIN_TOKEN`, or `soak-admin-token` when that variable is unset. `.soak/` holds the passkey state and is gitignored.
+
+### Restart policy
+
+Compose sets `restart: unless-stopped`. `docker kill` (and `docker stop`) is an explicit stop: the daemon records the container as stopped and does not start it again. An in-container crash, including `SIGKILL` of pid 1 from the host namespace, is not an explicit stop, so the policy starts a new process. Expect that new process to become healthy on the next healthcheck interval.
+
+### Bridge firewall on nested hosts
+
+Some VMs already have an `iptables-legacy` `FORWARD` policy of `DROP` that only accepts `docker0`. Docker 29's default nftables backend programs a different table, so containers can ping the bridge gateway and still time out talking to each other (`connection refused` is not the symptom; the dial times out). Postgres can look healthy because its healthcheck runs inside the container.
+
+If compose bridge traffic drops, point dockerd at the legacy backend and restart it:
+
+```bash
+sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
+sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+sudo dockerd --iptables=true --ip6tables=false --firewall-backend=iptables
+```
+
+Confirm with a user-defined network: two containers on that network should complete a TCP connect. Switching the alternatives back to nftables without also moving the `FORWARD` policy drops the bridge again.
