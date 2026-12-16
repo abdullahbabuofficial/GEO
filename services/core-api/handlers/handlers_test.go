@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -736,7 +738,7 @@ func TestLiveLocationsRedisOutageIs503AndEmptyKeyStays200(t *testing.T) {
 	require.Equal(t, http.StatusOK, grant.Code)
 
 	mr := miniredis.RunT(t)
-	api.Redis = redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	api.Redis = redis.NewClient(fastRedisOptions(mr.Addr()))
 	t.Cleanup(func() { _ = api.Redis.Close() })
 
 	empty := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
@@ -758,4 +760,110 @@ func TestLiveLocationsRedisOutageIs503AndEmptyKeyStays200(t *testing.T) {
 	one := doJSON(t, h, http.MethodGet, "/api/v1/locations/devices/"+enrollBody.DeviceID, nil, []*http.Cookie{boot.Cookie})
 	require.Equal(t, http.StatusServiceUnavailable, one.Code)
 	require.Contains(t, one.Body.String(), "redis_unavailable")
+	require.NotContains(t, one.Body.String(), "connect")
+
+	trust := doJSON(t, h, http.MethodGet, "/api/v1/trust", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusServiceUnavailable, trust.Code)
+	require.Contains(t, trust.Body.String(), "redis_unavailable")
+	require.NotContains(t, trust.Body.String(), "127.0.0.1")
+
+	// Recovery does not require a new process: a fresh client answers 200.
+	mr2 := miniredis.RunT(t)
+	api.Redis = redis.NewClient(fastRedisOptions(mr2.Addr()))
+	t.Cleanup(func() { _ = api.Redis.Close() })
+	again := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusOK, again.Code)
+	require.NoError(t, json.Unmarshal(again.Body.Bytes(), &body))
+	require.Empty(t, body.Points)
+}
+
+// fastRedisOptions fails a closed server quickly. The default client retries
+// for several seconds, which blows the race package timeout.
+func fastRedisOptions(addr string) *redis.Options {
+	return &redis.Options{
+		Addr:         addr,
+		MaxRetries:   -1,
+		DialTimeout:  200 * time.Millisecond,
+		ReadTimeout:  200 * time.Millisecond,
+		WriteTimeout: 200 * time.Millisecond,
+	}
+}
+
+// wrapRedisErrHook wraps every Redis error so a test can prove errors.Is
+// still separates redis.Nil from a transport failure.
+type wrapRedisErrHook struct{}
+
+func (wrapRedisErrHook) DialHook(next redis.DialHook) redis.DialHook {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := next(ctx, network, addr)
+		if err != nil {
+			return nil, fmt.Errorf("redis transport: %w", err)
+		}
+		return conn, nil
+	}
+}
+
+func (wrapRedisErrHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if err != nil {
+			return fmt.Errorf("redis transport: %w", err)
+		}
+		return nil
+	}
+}
+
+func (wrapRedisErrHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func TestLiveRedisWrappedNilIsEmptyAndWrappedTransportIs503(t *testing.T) {
+	api, _, h := testAPI(t)
+	boot := bootstrapOwner(t, h)
+	enroll := doJSON(t, h, http.MethodPost, "/api/v1/devices/enroll/start", map[string]string{
+		"label":    "Phone",
+		"platform": "android",
+	}, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusCreated, enroll.Code)
+	var enrollBody struct {
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	require.NoError(t, json.Unmarshal(enroll.Body.Bytes(), &enrollBody))
+	confirm := doJSON(t, h, http.MethodPost, "/api/v1/devices/enroll/confirm", map[string]string{
+		"enrollment_token":  enrollBody.EnrollmentToken,
+		"device_public_key": auth.EncodeB64([]byte("pubkey")),
+	}, nil)
+	require.Equal(t, http.StatusOK, confirm.Code)
+	grant := doJSON(t, h, http.MethodPut, "/api/v1/consents", map[string]any{
+		"purpose": "live_tracking",
+		"granted": true,
+		"version": "1",
+	}, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusOK, grant.Code)
+
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(fastRedisOptions(mr.Addr()))
+	client.AddHook(wrapRedisErrHook{})
+	api.Redis = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	empty := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusOK, empty.Code)
+	var body struct {
+		Points []any `json:"points"`
+	}
+	require.NoError(t, json.Unmarshal(empty.Body.Bytes(), &body))
+	require.Empty(t, body.Points)
+	require.NotContains(t, empty.Body.String(), "redis.Nil")
+
+	mr.Close()
+	down := doJSON(t, h, http.MethodGet, "/api/v1/locations/live", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusServiceUnavailable, down.Code)
+	require.Contains(t, down.Body.String(), "redis_unavailable")
+	require.NotContains(t, down.Body.String(), "redis transport")
+	require.NotContains(t, down.Body.String(), "connection refused")
+
+	trust := doJSON(t, h, http.MethodGet, "/api/v1/trust", nil, []*http.Cookie{boot.Cookie})
+	require.Equal(t, http.StatusServiceUnavailable, trust.Code)
+	require.NotContains(t, trust.Body.String(), "redis transport")
 }
