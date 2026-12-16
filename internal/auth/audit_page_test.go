@@ -109,6 +109,27 @@ func TestRetainedChainWithoutGenesisIsUnverified(t *testing.T) {
 	require.Equal(t, "unverified", ChainStatus(page, valid))
 }
 
+func TestTamperedRetainedChainIsIntegrityFailed(t *testing.T) {
+	const limit = 3
+	asc := linkedAuditChain(limit + 1)
+	retained := asc[1:]
+
+	broken := append([]AuditEvent(nil), retained...)
+	broken[1].Hash[0] ^= 0xff
+	page, _, includesGenesis, valid := VerifyAuditPage(newestLimitPlusOne(broken, limit), limit)
+	require.False(t, includesGenesis)
+	require.False(t, valid)
+	require.Equal(t, "integrity_failed", ChainStatus(page, valid))
+
+	// Drop a middle row. The successor still names the deleted hash, so the
+	// gap is not a retention prefix and must not be reported as unverified.
+	gapped := []AuditEvent{retained[0], retained[2]}
+	page, _, includesGenesis, valid = VerifyAuditPage(newestLimitPlusOne(gapped, limit), limit)
+	require.False(t, includesGenesis)
+	require.False(t, valid)
+	require.Equal(t, "integrity_failed", ChainStatus(page, valid))
+}
+
 func TestTruncatedPageCannotForgeGenesis(t *testing.T) {
 	const limit = 3
 	asc := linkedAuditChain(limit + 2)
