@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -1240,6 +1241,15 @@ func TestRecordingControlDatabaseOutageIs503AndMissingSessionStays401(t *testing
 	if devResp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("device lookup status %d body %s", devResp.StatusCode, devBody)
 	}
+
+	// The same server accepts the call once the store answers again.
+	g.AuthStore = base
+	recovered := post(token)
+	recBody, _ := io.ReadAll(recovered.Body)
+	recovered.Body.Close()
+	if recovered.StatusCode != http.StatusOK {
+		t.Fatalf("recovered status %d body %s", recovered.StatusCode, recBody)
+	}
 }
 
 func TestLiveWSUnauthorized(t *testing.T) {
@@ -1253,5 +1263,60 @@ func TestLiveWSUnauthorized(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestLiveWSDatabaseOutageIs503AndMissingSessionStays401(t *testing.T) {
+	base := auth.NewMemoryStore()
+	ownerID := "11111111-cafe-1111-1111-111111111111"
+	devID := "22222222-cafe-2222-2222-222222222222"
+	token := seedOwnerDeviceSession(t, base, ownerID, devID, []byte("secret"), auth.DeviceActive)
+
+	g := testGateway(t)
+	g.AuthStore = dbOutageStore{
+		MemoryStore: base,
+		sessionErr:  fmt.Errorf("session store: %w", errors.New("dial tcp 127.0.0.1:5432: connect: connection refused")),
+	}
+	srv := httptest.NewServer(NewRouter(g))
+	t.Cleanup(srv.Close)
+
+	get := func(cookie string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/ws/v1/live", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "geo_session", Value: cookie})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	outage := get(token)
+	body, _ := io.ReadAll(outage.Body)
+	outage.Body.Close()
+	if outage.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("outage status %d body %s", outage.StatusCode, body)
+	}
+	if strings.Contains(string(body), "dial tcp") || strings.Contains(string(body), "connection refused") {
+		t.Fatalf("503 leaked internal error: %s", body)
+	}
+
+	anon := get("")
+	anon.Body.Close()
+	if anon.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous status %d", anon.StatusCode)
+	}
+
+	g.AuthStore = base
+	recovered := get(token)
+	recBody, _ := io.ReadAll(recovered.Body)
+	recovered.Body.Close()
+	if recovered.StatusCode == http.StatusServiceUnavailable || recovered.StatusCode == http.StatusUnauthorized {
+		t.Fatalf("recovered status %d body %s", recovered.StatusCode, recBody)
 	}
 }

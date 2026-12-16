@@ -236,7 +236,15 @@ func (g *Gateway) handleLiveWS(w http.ResponseWriter, r *http.Request) {
 	var ownerID, sessionID, scope string
 
 	// Primary authentication: owner browser session cookie (__Host-geo_session / geo_session).
-	if sess, err := resolveOwnerSession(r.Context(), r, g.AuthStore); err == nil && sess != nil {
+	// A presented cookie whose lookup hits a database outage is 503. No cookie stays 401.
+	sess, sessErr := resolveOwnerSession(r.Context(), r, g.AuthStore)
+	if errors.Is(sessErr, auth.ErrDBUnavailable) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"database_unavailable"}`))
+		return
+	}
+	if sessErr == nil && sess != nil {
 		ownerID = sess.OwnerID
 		sessionID = sess.ID
 	} else if !isProductionEnv() && g.LiveAuth != nil {
