@@ -35,9 +35,37 @@ describe('@geo/config route resolution and return-path validation', () => {
 
   test('resolveAdminURL and resolvePostAuthDestination route /admin and /app targets safely', () => {
     assert.equal(resolveAdminURL(), '/admin/');
+    assert.equal(resolveAdminURL('/admin?tab=health'), '/admin/?tab=health');
     assert.equal(resolveAdminURL('/admin/health'), '/admin/health');
     assert.equal(resolvePostAuthDestination('/admin/config'), '/admin/config');
+    assert.equal(resolvePostAuthDestination('/admin?tab=health'), '/admin/?tab=health');
+    assert.equal(resolvePostAuthDestination('/admin#audit'), '/admin/#audit');
     assert.equal(resolvePostAuthDestination('/app/security?rebind=1'), '/app/security?rebind=1');
     assert.equal(resolvePostAuthDestination('//evil.example'), '/app');
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'http:', hostname: 'localhost', port: '5173' },
+    };
+    try {
+      assert.equal(
+        resolvePostAuthDestination('/admin?tab=health'),
+        'http://localhost:5175/admin?tab=health',
+      );
+      assert.equal(
+        resolvePostAuthDestination('/admin#audit'),
+        'http://localhost:5175/admin#audit',
+      );
+      assert.equal(
+        resolvePostAuthDestination('/app?tab=map'),
+        'http://localhost:5174/app?tab=map',
+      );
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
   });
 });

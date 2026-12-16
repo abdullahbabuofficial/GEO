@@ -188,8 +188,12 @@ export function resolveUserAppURL(path: string = APP_ROUTES.home): string {
 export function resolveAdminURL(path: string = ADMIN_ROUTES.home): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
   const url = resolveSurfaceURL(normalized, 'VITE_ADMIN_URL', '5175', ['5173', '5174']);
-  if (url === ADMIN_ROUTES.home) {
-    return `${ADMIN_ROUTES.home}/`;
+  if (
+    url === ADMIN_ROUTES.home ||
+    url.startsWith(`${ADMIN_ROUTES.home}?`) ||
+    url.startsWith(`${ADMIN_ROUTES.home}#`)
+  ) {
+    return `${ADMIN_ROUTES.home}/${url.slice(ADMIN_ROUTES.home.length)}`;
   }
   return url;
 }
@@ -206,7 +210,8 @@ export function resolvePostAuthDestination(
   if (!safeNext) {
     return resolveUserAppURL(fallbackPath);
   }
-  if (safeNext === ADMIN_ROUTES.home || safeNext.startsWith(`${ADMIN_ROUTES.home}/`)) {
+  const { pathname } = new URL(safeNext, 'https://geo.local');
+  if (pathname === ADMIN_ROUTES.home || pathname.startsWith(`${ADMIN_ROUTES.home}/`)) {
     return resolveAdminURL(safeNext);
   }
   return resolveUserAppURL(safeNext);

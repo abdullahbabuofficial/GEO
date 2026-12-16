@@ -2324,6 +2324,10 @@ components:
           type: string
           format: uuid
           description: Optional session ID for step-up binding; may be inferred from the session cookie.
+        step_up:
+          type: boolean
+          default: false
+          description: Assert that verification completes an active step-up ceremony on the current session.
         credentialId:
           type: string
           deprecated: true
@@ -2341,6 +2345,10 @@ components:
           format: date-time
         stepUp:
           type: boolean
+        step_up_expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 expiration timestamp of the step-up window when stepUp is true.
 
     AuthRecoveryRequest:
       type: object
