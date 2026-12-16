@@ -138,6 +138,9 @@ func session() {
 	if st.SessionCookie == "" {
 		fatalf("session cookie was not set")
 	}
+	// Persist the passkey and sign count before consent or enrollment. A later
+	// failure must still leave a retry able to log in; bootstrap cannot be repeated.
+	save(st)
 
 	sendJSON(client, http.MethodPut, coreURL()+"/api/v1/consents", map[string]any{
 		"purpose": "live_tracking",
