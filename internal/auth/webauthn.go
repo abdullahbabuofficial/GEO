@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -497,6 +498,11 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 		}
 		sess, err := s.Store.GetSessionByID(ctx, req.SessionID)
 		if err != nil {
+			// A missing session is an auth failure. A database outage must stay
+			// ErrDBUnavailable so the HTTP layer returns 503, not 401.
+			if dbErr := AsUnavailable(err); errors.Is(dbErr, ErrDBUnavailable) {
+				return nil, dbErr
+			}
 			return nil, ErrInvalidSession
 		}
 		if sess.OwnerID != c.OwnerID {
