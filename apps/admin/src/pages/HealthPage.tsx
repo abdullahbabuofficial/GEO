@@ -3,6 +3,7 @@ import { api, deriveViewState, isAuthBarrierError } from '@geo/api-client';
 import { Button } from '@geo/ui';
 import { EvidenceModeBadge } from '../components/EvidenceModeBadge';
 import { classifyAdminError, formatRelativeMinutes, formatTimestamp } from '../lib/adminFormat';
+import { summarizeServiceHealth } from '../lib/healthSummary';
 import { AdminDemoPage } from './AdminDemoPage';
 
 function statusTextClass(status: string): string {
@@ -30,7 +31,9 @@ export function HealthPage() {
   });
 
   const components = healthQ.data?.components ?? [];
-  const okCount = components.filter((component) => component.status === 'ok').length;
+  const healthSummary = healthQ.data
+    ? summarizeServiceHealth(healthQ.data.status, components)
+    : null;
   const hasSimulated = components.some((component) => component.simulated === true);
   const checkedRelative = formatRelativeMinutes(healthQ.data?.checked_at);
 
@@ -74,9 +77,11 @@ export function HealthPage() {
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="text-text-muted">Aggregate:</span>
-            <span className={statusBadgeClass(healthQ.data.status)}>{healthQ.data.status}</span>
+            <span className={statusBadgeClass(healthSummary?.status ?? healthQ.data.status)}>
+              {healthSummary?.status ?? healthQ.data.status}
+            </span>
             <span className="geo-mono text-xs tabular-nums text-text-muted">
-              {okCount}/{components.length} probes ok
+              {healthSummary?.detail ?? `${components.length} probes`}
             </span>
           </div>
 
@@ -92,24 +97,22 @@ export function HealthPage() {
         </section>
       ) : null}
 
-      {healthQ.data && healthQ.data.status !== 'ok' ? (
+      {healthSummary && healthSummary.status !== 'ok' ? (
         <div
           role="alert"
           aria-live="polite"
           className={
-            healthQ.data.status === 'down'
+            healthSummary.status === 'down'
               ? 'mb-4 rounded-geo border border-critical/40 bg-critical/10 px-4 py-3 text-sm'
               : 'mb-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm'
           }
         >
-          <p className={`font-medium ${statusTextClass(healthQ.data.status)}`}>
-            {healthQ.data.status === 'down'
+          <p className={`font-medium ${statusTextClass(healthSummary.status)}`}>
+            {healthSummary.status === 'down'
               ? 'One or more dependencies are down.'
               : 'One or more dependencies are degraded.'}
           </p>
-          <p className="mt-1 text-xs text-text-muted">
-            Inspect individual component probe statuses and details below.
-          </p>
+          <p className="mt-1 text-xs text-text-muted">{healthSummary.detail}</p>
         </div>
       ) : null}
 
