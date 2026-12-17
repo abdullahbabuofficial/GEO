@@ -2,9 +2,14 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // SessionInfo is a safe view of a session for API responses.
@@ -25,7 +30,7 @@ func (s *Service) ResolveSession(ctx context.Context, rawToken string) (*Session
 	hash := HashToken(rawToken)
 	sess, err := s.Store.GetSessionByTokenHash(ctx, hash)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, lookupAuthErr(err)
 	}
 	if sess.RevokedAt != nil {
 		return nil, ErrUnauthorized
@@ -34,6 +39,54 @@ func (s *Service) ResolveSession(ctx context.Context, rawToken string) (*Session
 		return nil, ErrSessionExpired
 	}
 	return sess, nil
+}
+
+func isDatabaseFailure(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "08000", "08001", "08003", "08004", "08006", "08007", "53300", "57P01", "57P02", "57P03", "57P05":
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	for _, part := range []string{"connection refused", "connection reset", "broken pipe", "conn closed", "closed pool"} {
+		if strings.Contains(msg, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// AsUnavailable returns ErrDBUnavailable when err is a database outage.
+// Every other error is returned unchanged.
+func AsUnavailable(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrDBUnavailable) || isDatabaseFailure(err) {
+		return fmt.Errorf("%w: %v", ErrDBUnavailable, err)
+	}
+	return err
+}
+
+// lookupAuthErr maps a missing row to 401 and a database failure to 503.
+// Any other lookup error stays unauthorized so a store bug cannot mint a session.
+func lookupAuthErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrNotFound) {
+		return ErrUnauthorized
+	}
+	if errors.Is(err, ErrDBUnavailable) || isDatabaseFailure(err) {
+		return ErrDBUnavailable
+	}
+	return ErrUnauthorized
 }
 
 // HasStepUp reports whether the session currently has admin step-up.

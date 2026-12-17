@@ -966,6 +966,18 @@ paths:
                 $ref: "#/components/schemas/LiveLocationResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Redis live store is unreachable. An empty live set is 200 with points [].
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                redis_unavailable:
+                  value:
+                    error:
+                      code: service_unavailable
+                      message: redis_unavailable
 
   /api/v1/locations/devices/{id}:
     parameters:
@@ -1001,6 +1013,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          description: Redis live store is unreachable for this device.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                redis_unavailable:
+                  value:
+                    error:
+                      code: service_unavailable
+                      message: redis_unavailable
 
   /api/v1/trust:
     get:
@@ -1036,6 +1060,18 @@ paths:
                 $ref: "#/components/schemas/TrustAssessmentsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Redis live evidence cannot be read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                redis_unavailable:
+                  value:
+                    error:
+                      code: service_unavailable
+                      message: redis_unavailable
 
   /api/v1/geofences:
     get:
@@ -2044,7 +2080,7 @@ components:
                   code: rate_limited
                   message: Too many requests; please retry later
     ServiceUnavailable:
-      description: Service unavailable (e.g. configured PostgreSQL backing store is unreachable)
+      description: Service unavailable (PostgreSQL is unreachable, or a Redis live read failed)
       content:
         application/json:
           schema:
@@ -2324,6 +2360,10 @@ components:
           type: string
           format: uuid
           description: Optional session ID for step-up binding; may be inferred from the session cookie.
+        step_up:
+          type: boolean
+          default: false
+          description: Assert that verification completes an active step-up ceremony on the current session.
         credentialId:
           type: string
           deprecated: true
@@ -2341,6 +2381,10 @@ components:
           format: date-time
         stepUp:
           type: boolean
+        step_up_expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 expiration timestamp of the step-up window when stepUp is true.
 
     AuthRecoveryRequest:
       type: object
@@ -3114,7 +3158,12 @@ components:
           type: string
         chain_status:
           type: string
-          enum: [ok, broken, unverified]
+          description: |
+            verified — the page reaches the genesis row and every hash links.
+            unverified — the page is internally consistent but does not include genesis (a later page exists, or retention removed the predecessor).
+            integrity_failed — a hash or prev_hash link in the page does not check out.
+            empty — the owner has no audit events in this page.
+          enum: [verified, unverified, integrity_failed, empty]
 
     BackupObject:
       type: object

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { APP_ROUTES } from '@geo/config';
+import { APP_ROUTES, resolveAdminURL } from '@geo/config';
 import { DemoPage } from '../components/DemoPage';
 
 type NavGroup = {
@@ -105,6 +105,32 @@ export function MorePage() {
             </ul>
           </section>
         ))}
+        <section aria-labelledby="more-admin">
+          <h2
+            id="more-admin"
+            className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted"
+          >
+            Administration
+          </h2>
+          <ul className="divide-y divide-border rounded-geo border border-border bg-surface">
+            <li>
+              <a
+                href={resolveAdminURL()}
+                className="flex min-h-11 items-center justify-between gap-4 px-4 py-3 transition hover:bg-surface-elevated"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-text">Admin console</span>
+                  <span className="mt-0.5 block text-xs text-text-muted">
+                    Control-plane health, carriers, audit log, and backups.
+                  </span>
+                </span>
+                <span className="geo-mono shrink-0 text-xs text-text-muted">
+                  Requires step-up ↗
+                </span>
+              </a>
+            </li>
+          </ul>
+        </section>
       </div>
     </DemoPage>
   );

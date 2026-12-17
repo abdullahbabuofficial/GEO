@@ -158,6 +158,10 @@ ingress:
   className: nginx
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Leave Host as the ingress default ($host). Do not set upstream-vhost
+    # or a configuration-snippet that forwards the raw $http_host.
+  # WebAuthn: set coreApi.env GEO_RP_ID to the MagicDNS hostname (no port)
+  # and GEO_RP_ORIGINS to each browser origin, including a non-443 port.
   hosts:
     - host: geo.example.local
       paths:

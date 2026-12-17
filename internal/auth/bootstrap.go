@@ -225,7 +225,7 @@ func (s *Service) Bootstrap(ctx context.Context, req SetupRequest) (*SetupResult
 		name:        req.DisplayName,
 		displayName: req.DisplayName,
 	}
-	waCred, err := s.verifyCreationAttestation(user, c.SessionData, req.Attestation)
+	waCred, err := s.verifyCreationAttestationContext(ctx, user, c.SessionData, req.Attestation)
 	if err != nil {
 		return nil, err
 	}

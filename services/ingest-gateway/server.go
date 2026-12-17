@@ -139,6 +139,12 @@ func (g *Gateway) handleTelemetryWS(w http.ResponseWriter, r *http.Request) {
 	// Handshake body is empty; signature covers headers-derived identity.
 	claims, err := g.DeviceAuth.ValidateTelemetryAuthContext(r.Context(), deviceID, sessionID, ts, sig, "")
 	if err != nil {
+		if errors.Is(auth.AsUnavailable(err), auth.ErrDBUnavailable) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"ok":false,"error":"database_unavailable"}`))
+			return
+		}
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -230,7 +236,15 @@ func (g *Gateway) handleLiveWS(w http.ResponseWriter, r *http.Request) {
 	var ownerID, sessionID, scope string
 
 	// Primary authentication: owner browser session cookie (__Host-geo_session / geo_session).
-	if sess, err := resolveOwnerSession(r.Context(), r, g.AuthStore); err == nil && sess != nil {
+	// A presented cookie whose lookup hits a database outage is 503. No cookie stays 401.
+	sess, sessErr := resolveOwnerSession(r.Context(), r, g.AuthStore)
+	if errors.Is(sessErr, auth.ErrDBUnavailable) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"database_unavailable"}`))
+		return
+	}
+	if sessErr == nil && sess != nil {
 		ownerID = sess.OwnerID
 		sessionID = sess.ID
 	} else if !isProductionEnv() && g.LiveAuth != nil {
@@ -359,6 +373,9 @@ func (g *Gateway) authorizeRecordingControl(r *http.Request, deviceID string) (i
 
 	// Option 2: owner session cookie verified against auth.Store + device ownership check.
 	sess, err := resolveOwnerSession(r.Context(), r, g.AuthStore)
+	if errors.Is(err, auth.ErrDBUnavailable) {
+		return http.StatusServiceUnavailable, errors.New("database_unavailable")
+	}
 	if err != nil || sess == nil {
 		return http.StatusUnauthorized, errors.New("unauthorized")
 	}
@@ -366,6 +383,9 @@ func (g *Gateway) authorizeRecordingControl(r *http.Request, deviceID string) (i
 	if err != nil {
 		if errors.Is(err, auth.ErrNotFound) {
 			return http.StatusNotFound, errors.New("device not found")
+		}
+		if errors.Is(auth.AsUnavailable(err), auth.ErrDBUnavailable) {
+			return http.StatusServiceUnavailable, errors.New("database_unavailable")
 		}
 		return http.StatusInternalServerError, errors.New("device lookup failed")
 	}

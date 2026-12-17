@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -113,13 +114,18 @@ func (s *Service) stepUpTTL() time.Duration {
 }
 
 func (s *Service) newWebAuthn() (*webauthn.WebAuthn, error) {
-	if s.RPID == "" || len(s.RPOrigins) == 0 {
-		return nil, ErrUnauthorized
+	return s.newWebAuthnForContext(context.Background())
+}
+
+func (s *Service) newWebAuthnForContext(ctx context.Context) (*webauthn.WebAuthn, error) {
+	rpID, err := s.ResolveRPIDForContext(ctx)
+	if err != nil {
+		return nil, err
 	}
 	ttl := s.ceremonyTTL()
 	cfg := &webauthn.Config{
 		RPDisplayName:         "GEO Sentinel",
-		RPID:                  s.RPID,
+		RPID:                  rpID,
 		RPOrigins:             s.RPOrigins,
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
@@ -153,7 +159,7 @@ func (s *Service) beginCreationCeremony(
 	displayName string,
 	existingCreds []Credential,
 ) (*PublicKeyCredentialCreationOptions, error) {
-	w, err := s.newWebAuthn()
+	w, err := s.newWebAuthnForContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -188,12 +194,14 @@ func (s *Service) beginCreationCeremony(
 	id := uuid.NewString()
 	expiresAt := time.Now().UTC().Add(s.ceremonyTTL())
 	c := Ceremony{
-		ID:          id,
-		Kind:        kind,
-		OwnerID:     ceremonyOwnerID,
-		Challenge:   rawChallenge,
-		SessionData: sessionJSON,
-		ExpiresAt:   expiresAt,
+		ID:            id,
+		Kind:          kind,
+		OwnerID:       ceremonyOwnerID,
+		Challenge:     rawChallenge,
+		SessionData:   sessionJSON,
+		ExpiresAt:     expiresAt,
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: kind == CeremonyRegister,
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
@@ -246,6 +254,10 @@ func (s *Service) beginCreationCeremony(
 }
 
 func (s *Service) verifyCreationAttestation(user *webauthnUser, sessionJSON []byte, attestationJSON json.RawMessage) (*webauthn.Credential, error) {
+	return s.verifyCreationAttestationContext(context.Background(), user, sessionJSON, attestationJSON)
+}
+
+func (s *Service) verifyCreationAttestationContext(ctx context.Context, user *webauthnUser, sessionJSON []byte, attestationJSON json.RawMessage) (*webauthn.Credential, error) {
 	if len(bytes.TrimSpace(attestationJSON)) == 0 {
 		return nil, ErrUnauthorized
 	}
@@ -257,12 +269,18 @@ func (s *Service) verifyCreationAttestation(user *webauthnUser, sessionJSON []by
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
-	w, err := s.newWebAuthn()
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
+	w, err := s.newWebAuthnForContext(ctx)
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
 	waCred, err := w.CreateCredential(user, sessionData, parsed)
 	if err != nil {
+		return nil, ErrUnauthorized
+	}
+	if err := validateCredentialPublicKey(waCred.PublicKey); err != nil {
 		return nil, ErrUnauthorized
 	}
 	if !parsed.Response.AttestationObject.AuthData.Flags.HasUserPresent() {
@@ -322,7 +340,7 @@ func (s *Service) FinishRegistration(ctx context.Context, ownerID string, req Fi
 		name:        owner.DisplayName,
 		displayName: owner.DisplayName,
 	}
-	waCred, err := s.verifyCreationAttestation(user, c.SessionData, req.Attestation)
+	waCred, err := s.verifyCreationAttestationContext(ctx, user, c.SessionData, req.Attestation)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +395,7 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 		return nil, ErrUnauthorized
 	}
 
-	w, err := s.newWebAuthn()
+	w, err := s.newWebAuthnForContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +405,11 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 		displayName: owner.DisplayName,
 		credentials: waCreds,
 	}
-	assertion, sessionData, err := w.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationPreferred))
+	uvReq := protocol.VerificationPreferred
+	if stepUp {
+		uvReq = protocol.VerificationRequired
+	}
+	assertion, sessionData, err := w.BeginLogin(user, webauthn.WithUserVerification(uvReq))
 	if err != nil {
 		return nil, err
 	}
@@ -402,13 +424,15 @@ func (s *Service) BeginLogin(ctx context.Context, stepUp bool) (*PublicKeyCreden
 	}
 	id := uuid.NewString()
 	c := Ceremony{
-		ID:          id,
-		Kind:        kind,
-		OwnerID:     owner.ID,
-		Challenge:   []byte(assertion.Response.Challenge),
-		SessionData: sessionJSON,
-		ExpiresAt:   time.Now().UTC().Add(s.ceremonyTTL()),
-		StepUp:      stepUp,
+		ID:            id,
+		Kind:          kind,
+		OwnerID:       owner.ID,
+		Challenge:     []byte(assertion.Response.Challenge),
+		SessionData:   sessionJSON,
+		ExpiresAt:     time.Now().UTC().Add(s.ceremonyTTL()),
+		StepUp:        stepUp,
+		ClientIP:      ClientIPFrom(ctx),
+		Authenticated: stepUp && SessionBound(ctx),
 	}
 	if err := s.Store.SaveCeremony(ctx, c); err != nil {
 		return nil, err
@@ -474,6 +498,11 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 		}
 		sess, err := s.Store.GetSessionByID(ctx, req.SessionID)
 		if err != nil {
+			// A missing session is an auth failure. A database outage must stay
+			// ErrDBUnavailable so the HTTP layer returns 503, not 401.
+			if dbErr := AsUnavailable(err); errors.Is(dbErr, ErrDBUnavailable) {
+				return nil, dbErr
+			}
 			return nil, ErrInvalidSession
 		}
 		if sess.OwnerID != c.OwnerID {
@@ -496,10 +525,13 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
+	if parsed.Response.CollectedClientData.CrossOrigin {
+		return nil, ErrUnauthorized
+	}
 
 	owner, err := s.Store.GetOwnerByID(ctx, c.OwnerID)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, lookupAuthErr(err)
 	}
 	creds, err := s.Store.ListCredentials(ctx, c.OwnerID)
 	if err != nil {
@@ -516,7 +548,7 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (*Fin
 		return nil, ErrUnauthorized
 	}
 
-	w, err := s.newWebAuthn()
+	w, err := s.newWebAuthnForContext(ctx)
 	if err != nil {
 		return nil, ErrUnauthorized
 	}

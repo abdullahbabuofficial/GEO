@@ -8,6 +8,7 @@ import {
   isConsentDenied,
   isOfflineError,
   isServiceUnavailable,
+  isSetupRequiredError,
   parseLiveSocketMessage,
   readCsrfCookie,
   resolveLiveWebSocketURL,
@@ -396,6 +397,22 @@ describe('UXP-09 & UXP-11 error classifiers (consent_denied, 503, offline)', () 
       () => unavailableClient.auth.me(),
       (err: unknown) => isServiceUnavailable(err) && !isOfflineError(err),
     );
+
+    const liveDown = createApiClient({
+      fetch: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'service_unavailable', message: 'redis_unavailable' } }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+    await assert.rejects(
+      () => liveDown.locations.live(),
+      (err: unknown) =>
+        err instanceof ApiClientError &&
+        err.status === 503 &&
+        err.code === 'service_unavailable' &&
+        err.message === 'redis_unavailable',
+    );
   });
 });
 
@@ -645,6 +662,51 @@ describe('W4-B live admin endpoints & CSRF mutations', () => {
     };
     const carriersRes = await createApiClient({ fetch: makeStubFetch(carriersPayload).stubFetch }).admin.carriers();
     assert.deepEqual(carriersRes, carriersPayload);
+  });
+
+  test('loginFinish forwards step_up flag and preserves step_up_expires_at', async () => {
+    const { stubFetch, calls } = makeStubFetch({
+      sessionId: 'sess-step',
+      expiresAt: '2026-12-16T12:00:00Z',
+      stepUp: true,
+      step_up_expires_at: '2026-12-16T00:15:00Z',
+    });
+    const client = createApiClient({
+      fetch: stubFetch,
+      getCsrfToken: () => 'csrf-step-up',
+    });
+
+    const result = await client.auth.loginFinish({
+      ceremonyId: 'cer-step-1',
+      assertion: SAMPLE_ASSERTION,
+      sessionId: 'sess-step',
+      step_up: true,
+    });
+
+    assert.equal(result.stepUp, true);
+    assert.equal(result.step_up_expires_at, '2026-12-16T00:15:00Z');
+    const body = JSON.parse(calls[0].body ?? '{}') as Record<string, unknown>;
+    assert.equal(body.step_up, true);
+    assert.equal(body.sessionId, 'sess-step');
+  });
+
+  test('isSetupRequiredError matches 409 setup_required conflict errors only', () => {
+    assert.equal(
+      isSetupRequiredError(new ApiClientError(409, 'setup_required', 'setup_required')),
+      true,
+    );
+    assert.equal(
+      isSetupRequiredError(new ApiClientError(409, 'conflict', 'setup_required')),
+      true,
+    );
+    assert.equal(
+      isSetupRequiredError(new ApiClientError(409, 'conflict', 'duplicate_credential')),
+      false,
+    );
+    assert.equal(
+      isSetupRequiredError(new ApiClientError(401, 'unauthorized', 'unauthorized')),
+      false,
+    );
   });
 });
 

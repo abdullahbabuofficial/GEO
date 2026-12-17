@@ -3,10 +3,14 @@ import {
   isAuthBarrierError,
   isOfflineError,
   isServiceUnavailable,
+  isStepUpRequired,
+  isUnauthorizedError,
 } from '@geo/api-client';
 
 export interface AdminErrorInfo {
   authBarrier: boolean;
+  unauthorized: boolean;
+  stepUpRequired: boolean;
   serviceUnavailable: boolean;
   offline: boolean;
   title?: string;
@@ -15,19 +19,34 @@ export interface AdminErrorInfo {
 
 /**
  * Classify query/mutation errors for admin pages with distinct handling for
- * 401/step-up barriers, HTTP 503 service unavailable, and offline/network errors.
+ * 401 session expiry, 403 step-up barriers, HTTP 503 service unavailable, and offline/network errors.
  */
 export function classifyAdminError(
   err: unknown,
   opts: { authDescription: string; fallbackDescription: string },
 ): AdminErrorInfo {
+  const stepUpRequired = isStepUpRequired(err);
+  const unauthorized = !stepUpRequired && isUnauthorizedError(err);
   const authBarrier = isAuthBarrierError(err);
   const serviceUnavailable = isServiceUnavailable(err);
   const offline = isOfflineError(err);
 
-  if (authBarrier) {
+  if (unauthorized) {
     return {
       authBarrier,
+      unauthorized,
+      stepUpRequired,
+      serviceUnavailable,
+      offline,
+      title: 'Session expired',
+      description: 'Your sign-in session expired or is missing. Sign in with your passkey to continue.',
+    };
+  }
+  if (stepUpRequired || authBarrier) {
+    return {
+      authBarrier,
+      unauthorized,
+      stepUpRequired,
       serviceUnavailable,
       offline,
       title: 'Verification required',
@@ -37,6 +56,8 @@ export function classifyAdminError(
   if (serviceUnavailable) {
     return {
       authBarrier,
+      unauthorized,
+      stepUpRequired,
       serviceUnavailable,
       offline,
       title: 'Service unavailable',
@@ -46,6 +67,8 @@ export function classifyAdminError(
   if (offline) {
     return {
       authBarrier,
+      unauthorized,
+      stepUpRequired,
       serviceUnavailable,
       offline,
       title: 'You are offline',
@@ -55,6 +78,8 @@ export function classifyAdminError(
   if (isApiClientError(err) && err.message) {
     return {
       authBarrier,
+      unauthorized,
+      stepUpRequired,
       serviceUnavailable,
       offline,
       title: undefined,
@@ -63,6 +88,8 @@ export function classifyAdminError(
   }
   return {
     authBarrier,
+    unauthorized,
+    stepUpRequired,
     serviceUnavailable,
     offline,
     title: undefined,

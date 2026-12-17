@@ -6,6 +6,7 @@
 *.key
 bootstrap.token
 .secrets/
+.soak/
 
 # Dependencies
 node_modules/
@@ -23,6 +24,7 @@ coverage/
 .nyc_output/
 playwright-report/
 test-results/
+tests/e2e/.auth/
 *.tsbuildinfo
 
 # IDE / OS

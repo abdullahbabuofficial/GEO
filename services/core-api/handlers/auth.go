@@ -6,22 +6,59 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/abdullahbabuofficial/GEO/services/core-api/middleware"
 )
 
+// requestOrigin prefers the browser Origin header. When it is absent, the
+// origin is rebuilt from X-Forwarded-Proto / X-Forwarded-Host / X-Forwarded-Port,
+// which nginx sets from $host and a non-default listen port.
+func requestOrigin(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		return origin
+	}
+	// No forwarded headers: keep the historical "no request origin" path so
+	// callers without a browser Origin still use the configured GEO_RP_ID.
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if host == "" && proto == "" {
+		return ""
+	}
+	if host == "" {
+		host = r.Host
+	}
+	origin, ok := auth.ForwardedOrigin(proto, host, r.Header.Get("X-Forwarded-Port"))
+	if !ok {
+		return ""
+	}
+	return origin
+}
+
 // Me returns OpenAPI AuthMeResponse when authenticated, else setup status.
 func (a *API) Me(w http.ResponseWriter, r *http.Request) {
+	if middleware.SessionUnavailable(r.Context()) {
+		writeError(w, auth.ErrDBUnavailable)
+		return
+	}
 	status, err := a.Auth.Status(r.Context())
 	if err != nil {
-		writeError(w, err)
+		writeError(w, auth.AsUnavailable(err))
 		return
 	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
 		owner, err := a.Store.GetOwnerByID(r.Context(), sess.OwnerID)
-		if err == nil {
+		if err != nil {
+			if !errors.Is(err, auth.ErrNotFound) {
+				writeError(w, auth.AsUnavailable(err))
+				return
+			}
+		} else {
 			theme := owner.ThemePreference
 			if theme == "" {
 				theme = "system"
@@ -164,7 +201,11 @@ func (a *API) SetupOptions(w http.ResponseWriter, r *http.Request) {
 	if displayName == "" {
 		displayName = body.DisplayNameAlt
 	}
-	opts, err := a.Auth.BeginBootstrap(r.Context(), token, displayName)
+	ctx := auth.WithRequestOrigin(
+		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
+		requestOrigin(r),
+	)
+	opts, err := a.Auth.BeginBootstrap(ctx, token, displayName)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -198,7 +239,11 @@ func (a *API) Setup(w http.ResponseWriter, r *http.Request) {
 		Attestation:    body.Attestation,
 		FriendlyName:   firstNonEmpty(body.FriendlyName, body.FriendlyNameAlt),
 	}
-	res, err := a.Auth.Bootstrap(r.Context(), req)
+	ctx := auth.WithRequestOrigin(
+		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
+		requestOrigin(r),
+	)
+	res, err := a.Auth.Bootstrap(ctx, req)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -222,7 +267,10 @@ func (a *API) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	opts, err := a.Auth.BeginRegistration(r.Context(), sess.OwnerID)
+	ctx := auth.WithClientIP(r.Context(), middleware.ClientIP(r))
+	ctx = auth.WithSessionBound(ctx)
+	ctx = auth.WithRequestOrigin(ctx, requestOrigin(r))
+	opts, err := a.Auth.BeginRegistration(ctx, sess.OwnerID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -255,7 +303,11 @@ func (a *API) RegisterFinish(w http.ResponseWriter, r *http.Request) {
 		Attestation:  body.Attestation,
 		FriendlyName: firstNonEmpty(body.FriendlyName, body.FriendlyNameAlt),
 	}
-	cred, err := a.Auth.FinishRegistration(r.Context(), sess.OwnerID, req)
+	ctx := auth.WithRequestOrigin(
+		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
+		requestOrigin(r),
+	)
+	cred, err := a.Auth.FinishRegistration(ctx, sess.OwnerID, req)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -282,7 +334,18 @@ func (a *API) LoginOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stepUp := req.StepUp || req.StepUpAlt
-	opts, err := a.Auth.BeginLogin(r.Context(), stepUp)
+	ctx := auth.WithRequestOrigin(
+		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
+		requestOrigin(r),
+	)
+	if stepUp {
+		if _, err := requireSession(r); err != nil {
+			writeError(w, err)
+			return
+		}
+		ctx = auth.WithSessionBound(ctx)
+	}
+	opts, err := a.Auth.BeginLogin(ctx, stepUp)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -298,6 +361,8 @@ type loginVerifyBody struct {
 	CredentialIDAlt string          `json:"credential_id"`
 	SessionID       string          `json:"sessionId"`
 	SessionIDAlt    string          `json:"session_id"`
+	StepUp          bool            `json:"step_up"`
+	StepUpAlt       bool            `json:"stepUp"`
 }
 
 // LoginVerify finishes WebAuthn login or admin step-up.
@@ -307,6 +372,7 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		writeBodyError(w, err, "invalid_json")
 		return
 	}
+	wantStepUp := body.StepUp || body.StepUpAlt
 	req := auth.FinishLoginRequest{
 		CeremonyID:   firstNonEmpty(body.CeremonyID, body.CeremonyIDAlt),
 		Assertion:    body.Assertion,
@@ -323,6 +389,14 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		}
 		req.SessionID = cookieSess.ID
 	} else {
+		if wantStepUp {
+			if middleware.SessionUnavailable(r.Context()) {
+				writeError(w, auth.ErrDBUnavailable)
+				return
+			}
+			writeError(w, auth.ErrUnauthorized)
+			return
+		}
 		// Prevent elevating an arbitrary session ID without holding its cookie.
 		req.SessionID = ""
 	}
@@ -333,9 +407,17 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := a.Auth.FinishLogin(r.Context(), req)
+	ctx := auth.WithRequestOrigin(
+		auth.WithClientIP(r.Context(), middleware.ClientIP(r)),
+		requestOrigin(r),
+	)
+	res, err := a.Auth.FinishLogin(ctx, req)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if wantStepUp && !res.StepUp {
+		writeError(w, auth.ErrUnauthorized)
 		return
 	}
 	if res.SessionToken != "" {
@@ -343,12 +425,17 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerID := ""
-	if cookieSess != nil {
-		ownerID = cookieSess.OwnerID
-	} else if a.Store != nil {
+	var updatedSess *auth.Session
+	if a.Store != nil {
 		if s, err := a.Store.GetSessionByID(r.Context(), res.SessionID); err == nil {
+			updatedSess = s
 			ownerID = s.OwnerID
-		} else if o, err := a.Store.GetOwner(r.Context()); err == nil {
+		}
+	}
+	if cookieSess != nil && ownerID == "" {
+		ownerID = cookieSess.OwnerID
+	} else if ownerID == "" && a.Store != nil {
+		if o, err := a.Store.GetOwner(r.Context()); err == nil {
 			ownerID = o.ID
 		}
 	}
@@ -360,11 +447,15 @@ func (a *API) LoginVerify(w http.ResponseWriter, r *http.Request) {
 		"step_up": res.StepUp,
 	})
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"sessionId": res.SessionID,
 		"expiresAt": res.ExpiresAt,
 		"stepUp":    res.StepUp,
-	})
+	}
+	if res.StepUp && updatedSess != nil && updatedSess.StepUpExpiresAt != nil {
+		resp["step_up_expires_at"] = updatedSess.StepUpExpiresAt.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // WebAuthnLoginBegin aliases begin login under /webauthn/login/begin.
@@ -460,9 +551,19 @@ func (a *API) Recovery(w http.ResponseWriter, r *http.Request) {
 }
 
 // Logout revokes the current session and clears the cookie.
+// A database outage leaves the cookie in place and returns 503 so the
+// client can retry. Clearing it first would drop the only copy of the token
+// while the server session stayed valid.
 func (a *API) Logout(w http.ResponseWriter, r *http.Request) {
+	if middleware.SessionUnavailable(r.Context()) {
+		writeError(w, auth.ErrDBUnavailable)
+		return
+	}
 	if sess := middleware.SessionFrom(r.Context()); sess != nil {
-		_ = a.Store.RevokeSession(r.Context(), sess.ID)
+		if err := a.Store.RevokeSession(r.Context(), sess.ID); err != nil {
+			writeError(w, auth.AsUnavailable(err))
+			return
+		}
 		a.appendAudit(r.Context(), sess.OwnerID, "owner", "auth.logout", "session", sess.ID, nil)
 	}
 	middleware.ClearSessionCookie(w, a.Auth.CookieName)

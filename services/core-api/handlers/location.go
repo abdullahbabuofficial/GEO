@@ -9,10 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"errors"
+
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/redis/go-redis/v9"
 )
+
+// errRedisUnavailable is a live-read failure. A missing key is not this error.
+var errRedisUnavailable = errors.New("redis_unavailable")
 
 const (
 	liveKeyPrefix      = "live:device:"
@@ -68,7 +73,11 @@ func (a *API) LiveLocations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	points := a.loadLivePoints(r.Context(), sess.OwnerID, now)
+	points, err := a.loadLivePoints(r.Context(), sess.OwnerID, now)
+	if err != nil {
+		writeLiveReadError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"generated_at": now,
 		"points":       points,
@@ -107,7 +116,11 @@ func (a *API) DeviceLocation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now().UTC()
-	pt, ok := a.loadLivePoint(r.Context(), id, now)
+	pt, ok, err := a.loadLivePoint(r.Context(), id, now)
+	if err != nil {
+		writeLiveReadError(w, err)
+		return
+	}
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"device_id": id,
@@ -123,41 +136,53 @@ func (a *API) DeviceLocation(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *API) loadLivePoints(ctx context.Context, ownerID string, now time.Time) []LiveLocationPoint {
+func (a *API) loadLivePoints(ctx context.Context, ownerID string, now time.Time) ([]LiveLocationPoint, error) {
 	if a.Store != nil {
 		granted, err := a.Store.IsConsentGranted(ctx, ownerID, "live_tracking")
-		if err != nil || !granted {
-			return []LiveLocationPoint{}
+		if err != nil {
+			return nil, err
+		}
+		if !granted {
+			return []LiveLocationPoint{}, nil
 		}
 	}
 	devices, err := a.Auth.ListDevices(ctx, ownerID)
-	if err != nil || a.Redis == nil {
-		return []LiveLocationPoint{}
+	if err != nil {
+		return nil, err
+	}
+	if a.Redis == nil {
+		return []LiveLocationPoint{}, nil
 	}
 	out := make([]LiveLocationPoint, 0, len(devices))
 	for _, d := range devices {
 		if d.Status == auth.DeviceRevoked {
 			continue
 		}
-		if pt, ok := a.loadLivePoint(ctx, d.ID, now); ok {
+		pt, ok, err := a.loadLivePoint(ctx, d.ID, now)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			out = append(out, pt)
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time) (LiveLocationPoint, bool) {
+func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time) (LiveLocationPoint, bool, error) {
 	if a.Redis == nil {
-		return LiveLocationPoint{}, false
+		return LiveLocationPoint{}, false, nil
 	}
 	raw, err := a.Redis.Get(ctx, liveKeyPrefix+deviceID).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return LiveLocationPoint{}, false, nil
+	}
 	if err != nil {
-		// redis.Nil or connection errors -> treat as empty, never 5xx for live GETs.
-		return LiveLocationPoint{}, false
+		return LiveLocationPoint{}, false, errRedisUnavailable
 	}
 	var snap redisLiveSnapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
-		return LiveLocationPoint{}, false
+		return LiveLocationPoint{}, false, nil
 	}
 	ttl := a.liveTTL()
 	received := now
@@ -178,8 +203,12 @@ func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time)
 	}
 	expires := received.Add(ttl)
 	stale := !expires.After(now)
-	// Also check Redis TTL when available.
-	if rem, err := a.Redis.TTL(ctx, liveKeyPrefix+deviceID).Result(); err == nil && rem > 0 {
+	// Also check Redis TTL when available. A transport error is an outage, not an empty point.
+	if rem, err := a.Redis.TTL(ctx, liveKeyPrefix+deviceID).Result(); err != nil {
+		if !errors.Is(err, redis.Nil) {
+			return LiveLocationPoint{}, false, errRedisUnavailable
+		}
+	} else if rem > 0 {
 		expires = now.Add(rem)
 		stale = false
 	}
@@ -197,7 +226,19 @@ func (a *API) loadLivePoint(ctx context.Context, deviceID string, now time.Time)
 		Stale:      stale,
 		ExpiresAt:  expires.UTC(),
 		Mocked:     snap.Mocked,
-	}, true
+	}, true, nil
+}
+
+func writeLiveReadError(w http.ResponseWriter, err error) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	if errors.Is(err, errRedisUnavailable) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": map[string]any{"code": "service_unavailable", "message": "redis_unavailable"},
+		})
+		return
+	}
+	writeError(w, err)
 }
 
 // PingRedis is a small helper for readiness / admin probes.

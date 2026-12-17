@@ -8,12 +8,16 @@ import {
   isAuthMe,
   isOfflineError,
   isServiceUnavailable,
+  isSetupCompleted,
   type AuthMeResult,
 } from '@geo/api-client';
 import {
   ADMIN_LIVE_NAV,
   ADMIN_ROUTES,
+  locationReturnPath,
   resolvePublicLoginURL,
+  resolvePublicRecoveryURL,
+  resolvePublicSetupURL,
   resolveUserAppURL,
 } from '@geo/config';
 import {
@@ -88,7 +92,7 @@ function formatStepUpStatus(
   }
   const remainingMs = expiresMs - nowMs;
   if (remainingMs <= 0) {
-    return { label: 'Step-up expiring', tone: 'warning' };
+    return { label: 'Step-up expired', tone: 'warning' };
   }
   const remainingMin = Math.max(1, Math.ceil(remainingMs / 60_000));
   return {
@@ -232,7 +236,10 @@ function AdminGateView({
   return (
     <div className="flex min-h-full flex-col">
       <SkipLink />
-      <header className="flex shrink-0 items-center justify-end px-4 pt-3 sm:px-6">
+      <header className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 sm:px-6">
+        <span className="geo-mono text-[11px] uppercase tracking-[0.2em] text-critical">
+          GEO Admin
+        </span>
         <ThemeDropdown compact />
       </header>
       <main
@@ -292,21 +299,44 @@ export function AdminShell() {
     retry: false,
   });
 
-  const serverStepUpActive = meQ.isSuccess && readServerStepUp(meQ.data);
-  const serverStepUpExpiresAt =
-    meQ.isSuccess && isAuthMe(meQ.data) ? (meQ.data.step_up_expires_at ?? null) : null;
+  const authOwner = meQ.isSuccess && isAuthMe(meQ.data) ? meQ.data : null;
+  const authenticated = authOwner !== null;
+  const setupCompleted = meQ.isSuccess ? isSetupCompleted(meQ.data) : true;
+  const ownerDisplayName = authOwner ? authOwner.display_name : null;
+  const serverStepUpActive = authenticated && readServerStepUp(meQ.data);
+  const serverStepUpExpiresAt = authOwner ? (authOwner.step_up_expires_at ?? null) : null;
   const activeStepUpExpiresAt = serverStepUpExpiresAt ?? cachedStepUpExpiresAt;
 
   useEffect(() => {
     if (!activeStepUpExpiresAt) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [activeStepUpExpiresAt]);
+    const currentNow = Date.now();
+    setNowMs(currentNow);
+    const intervalId = window.setInterval(() => setNowMs(Date.now()), 30_000);
+
+    const expMs = Date.parse(activeStepUpExpiresAt);
+    let timeoutId: number | undefined;
+    if (Number.isFinite(expMs)) {
+      const delayMs = expMs - currentNow;
+      if (delayMs > 0) {
+        timeoutId = window.setTimeout(() => {
+          setNowMs(Date.now());
+          void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+        }, Math.min(delayMs + 500, 2_147_483_000));
+      }
+    }
+    return () => {
+      window.clearInterval(intervalId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [activeStepUpExpiresAt, queryClient]);
 
   useEffect(() => {
     if (meQ.isSuccess) {
-      setStepUpOk(serverStepUpActive, serverStepUpExpiresAt);
+      if (!authenticated) {
+        clearStepUp();
+      } else {
+        setStepUpOk(serverStepUpActive, serverStepUpExpiresAt);
+      }
     } else if (meQ.isError && isAuthBarrierError(meQ.error)) {
       clearStepUp();
     }
@@ -314,6 +344,7 @@ export function AdminShell() {
     meQ.isSuccess,
     meQ.isError,
     meQ.error,
+    authenticated,
     serverStepUpActive,
     serverStepUpExpiresAt,
     setStepUpOk,
@@ -370,9 +401,45 @@ export function AdminShell() {
     },
   });
 
+  const signOutMut = useMutation({
+    mutationFn: async () => {
+      try {
+        await api.auth.logout();
+      } catch (err) {
+        if (isApiClientError(err) && err.status === 401) {
+          return;
+        }
+        throw err;
+      }
+    },
+    onSuccess: () => {
+      setClearError(null);
+      setDrawerOpen(false);
+      queryClient.setQueryData<AuthMeResult | undefined>(['auth', 'me'], {
+        setup_required: false,
+        setup_disabled: true,
+        setup_completed: true,
+        authenticated: false,
+      });
+      queryClient.removeQueries({ queryKey: ['admin'] });
+      clearStepUp();
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+      window.location.assign(resolvePublicLoginURL());
+    },
+    onError: (err) => {
+      if (isServiceUnavailable(err)) {
+        setClearError('Service unavailable. Try again shortly.');
+      } else if (isOfflineError(err)) {
+        setClearError('You appear to be offline. Reconnect to the network and try again.');
+      } else {
+        setClearError('Could not sign out. Please try again.');
+      }
+    },
+  });
+
   // Server /auth/me step_up_active is the source of truth; Zustand is a cache only.
   const effectiveStepUpOk = meQ.isSuccess
-    ? serverStepUpActive
+    ? authenticated && serverStepUpActive
     : meQ.isError && isAuthBarrierError(meQ.error)
       ? false
       : stepUpOk;
@@ -457,13 +524,73 @@ export function AdminShell() {
     );
   }
 
+  // Unauthenticated or uninitialized visitor: send to sign-in or first-time setup instead of step-up.
+  if (meQ.isSuccess && !authenticated) {
+    const returnTarget = isStepUpRoute ? ADMIN_ROUTES.home : locationReturnPath(location);
+    if (!setupCompleted) {
+      return (
+        <AdminGateView eyebrow="Bootstrap required" title="Owner setup required">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-geo border border-border bg-surface-elevated/60 px-4 py-3 text-sm text-text"
+          >
+            Complete first-time owner bootstrap with your passkey before entering GEO Sentinel
+            administration.
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={resolvePublicSetupURL(returnTarget)}
+              className="inline-flex min-h-11 items-center justify-center rounded-geo bg-accent px-4 py-2 text-sm font-medium text-on-accent transition hover:opacity-90"
+            >
+              First-time setup
+            </a>
+            <Button variant="secondary" className="min-h-11" onClick={() => void meQ.refetch()}>
+              Retry
+            </Button>
+          </div>
+        </AdminGateView>
+      );
+    }
+
+    return (
+      <AdminGateView eyebrow="Authentication required" title="Sign in required">
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-geo border border-border bg-surface-elevated/60 px-4 py-3 text-sm text-text"
+        >
+          Sign in with your owner passkey first, then complete admin verification to open
+          control-plane views.
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={resolvePublicLoginURL(returnTarget)}
+            className="inline-flex min-h-11 items-center justify-center rounded-geo bg-accent px-4 py-2 text-sm font-medium text-on-accent transition hover:opacity-90"
+          >
+            Sign in with passkey
+          </a>
+          <a
+            href={resolvePublicRecoveryURL(returnTarget)}
+            className="inline-flex min-h-11 items-center justify-center rounded-geo border border-border px-3 py-2 text-sm font-medium text-text transition hover:bg-surface-elevated"
+          >
+            Account recovery
+          </a>
+          <Button variant="secondary" className="min-h-11" onClick={() => void meQ.refetch()}>
+            Retry
+          </Button>
+        </div>
+      </AdminGateView>
+    );
+  }
+
   if (!effectiveStepUpOk) {
     if (!isStepUpRoute) {
       return (
         <Navigate
           to={ADMIN_ROUTES.stepUp}
           replace
-          state={{ from: `${location.pathname}${location.search}` }}
+          state={{ from: locationReturnPath(location) }}
         />
       );
     }
@@ -495,7 +622,19 @@ export function AdminShell() {
         <div className="shrink-0">
           <p className="geo-mono text-[10px] uppercase tracking-[0.25em] text-critical">GEO Admin</p>
           <p className="mt-1 text-lg font-semibold text-text">Control plane</p>
+          {ownerDisplayName ? (
+            <p className="mt-0.5 truncate text-xs text-text-muted">{ownerDisplayName}</p>
+          ) : null}
           <StepUpStatusPill status={stepUpStatus} className="mt-3" />
+          {stepUpStatus.tone === 'warning' ? (
+            <Link
+              to={ADMIN_ROUTES.stepUp}
+              state={{ from: locationReturnPath(location) }}
+              className="mt-1.5 inline-flex min-h-11 items-center text-xs font-medium text-warning underline-offset-2 hover:underline"
+            >
+              Refresh verification
+            </Link>
+          ) : null}
         </div>
 
         <GroupedAdminNav
@@ -519,10 +658,22 @@ export function AdminShell() {
             variant="ghost"
             size="md"
             className="min-h-11 w-full justify-start px-3"
-            disabled={endStepUpMut.isPending}
+            disabled={endStepUpMut.isPending || signOutMut.isPending}
             onClick={handleEndStepUp}
           >
             {endStepUpMut.isPending ? 'Ending step-up…' : 'End step-up session'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="md"
+            className="min-h-11 w-full justify-start px-3 text-text-muted hover:text-critical"
+            disabled={signOutMut.isPending || endStepUpMut.isPending}
+            onClick={() => {
+              setClearError(null);
+              signOutMut.mutate();
+            }}
+          >
+            {signOutMut.isPending ? 'Signing out…' : 'Sign out'}
           </Button>
         </div>
       </aside>
@@ -572,6 +723,9 @@ export function AdminShell() {
                 <SheetTitle className="mt-1 text-lg font-semibold text-text">
                   Control plane
                 </SheetTitle>
+                {ownerDisplayName ? (
+                  <p className="mt-0.5 truncate text-xs text-text-muted">{ownerDisplayName}</p>
+                ) : null}
                 <SheetDescription className="sr-only">
                   Admin control-plane navigation and session controls
                 </SheetDescription>
@@ -588,8 +742,18 @@ export function AdminShell() {
               </SheetClose>
             </div>
 
-            <div className="mt-3">
+            <div className="mt-3 space-y-1">
               <StepUpStatusPill status={stepUpStatus} />
+              {stepUpStatus.tone === 'warning' ? (
+                <Link
+                  to={ADMIN_ROUTES.stepUp}
+                  state={{ from: locationReturnPath(location) }}
+                  onClick={() => setDrawerOpen(false)}
+                  className="inline-flex min-h-11 items-center text-xs font-medium text-warning underline-offset-2 hover:underline"
+                >
+                  Refresh verification
+                </Link>
+              ) : null}
             </div>
 
             <GroupedAdminNav
@@ -651,10 +815,22 @@ export function AdminShell() {
                 variant="ghost"
                 size="md"
                 className="min-h-11 w-full justify-start px-3"
-                disabled={endStepUpMut.isPending}
+                disabled={endStepUpMut.isPending || signOutMut.isPending}
                 onClick={handleEndStepUp}
               >
                 {endStepUpMut.isPending ? 'Ending step-up…' : 'End step-up session'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                className="min-h-11 w-full justify-start px-3 text-text-muted hover:text-critical"
+                disabled={signOutMut.isPending || endStepUpMut.isPending}
+                onClick={() => {
+                  setClearError(null);
+                  signOutMut.mutate();
+                }}
+              >
+                {signOutMut.isPending ? 'Signing out…' : 'Sign out'}
               </Button>
             </div>
           </SheetContent>

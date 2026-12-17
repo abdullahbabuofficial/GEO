@@ -3,11 +3,13 @@
 // Usage:
 //
 //	DATABASE_URL=postgres://... go run ./scripts/migrate.go up
+//	DATABASE_URL=postgres://... go run ./scripts/migrate.go down
 //	DATABASE_URL=postgres://... go run ./scripts/migrate.go status
 //	DATABASE_URL=postgres://... go run ./scripts/migrate.go verify
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,13 +36,13 @@ func main() {
 
 func run() error {
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: migrate.go <up|status|verify>")
+		return fmt.Errorf("usage: migrate.go <up|down|status|verify>")
 	}
 	cmd := os.Args[1]
 	switch cmd {
-	case "up", "status", "verify":
+	case "up", "down", "status", "verify":
 	default:
-		return fmt.Errorf("unknown command %q (want up|status|verify)", cmd)
+		return fmt.Errorf("unknown command %q (want up|down|status|verify)", cmd)
 	}
 
 	dsn := os.Getenv("DATABASE_URL")
@@ -181,7 +183,54 @@ func run() error {
 		}
 		fmt.Println("migrations complete")
 		return nil
+	case "down":
+		return migrateDown(ctx, conn, dir, applied)
 	}
+	return nil
+}
+
+func migrateDown(ctx context.Context, conn *pgx.Conn, dir string, applied map[string]string) error {
+	files, err := listMigrations(dir)
+	if err != nil {
+		return err
+	}
+	var last string
+	for _, f := range files {
+		name := filepath.Base(f)
+		if _, ok := applied[name]; ok {
+			last = name
+		}
+	}
+	if last == "" {
+		return fmt.Errorf("no applied migrations")
+	}
+	downName := strings.TrimSuffix(last, ".sql") + ".down.sql"
+	body, err := os.ReadFile(filepath.Join(dir, downName))
+	if err != nil {
+		return fmt.Errorf("no down migration for %s", last)
+	}
+	fmt.Printf("revert %s ...\n", last)
+	if bytes.HasPrefix(bytes.TrimSpace(body), []byte("-- migrate:no-transaction")) {
+		if _, err := conn.Exec(ctx, string(body)); err != nil {
+			return fmt.Errorf("exec %s: %w", downName, err)
+		}
+	} else {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin: %w", err)
+		}
+		if _, err := tx.Exec(ctx, string(body)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("exec %s: %w", downName, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit %s: %w", downName, err)
+		}
+	}
+	if _, err := conn.Exec(ctx, `DELETE FROM schema_migrations WHERE filename = $1`, last); err != nil {
+		return fmt.Errorf("unrecord %s: %w", last, err)
+	}
+	fmt.Printf("ok    %s\n", downName)
 	return nil
 }
 
@@ -248,7 +297,7 @@ func listMigrations(dir string) ([]string, error) {
 			continue
 		}
 		name := e.Name()
-		if strings.HasSuffix(name, ".sql") {
+		if strings.HasSuffix(name, ".sql") && !strings.HasSuffix(name, ".down.sql") {
 			files = append(files, filepath.Join(dir, name))
 		}
 	}
