@@ -25,6 +25,12 @@ function formatDuration(startedAt: string, endedAt?: string) {
   return `${mins} min`;
 }
 
+function tripStatusBadgeClass(status: string): string {
+  if (status === 'recording') return 'bg-critical/15 text-critical';
+  if (status === 'paused') return 'bg-warning/15 text-warning';
+  return 'bg-accent-2/10 text-accent-2';
+}
+
 type RecordingFeedback =
   | { kind: 'consent_denied'; purpose: string }
   | { kind: 'service_unavailable'; message: string }
@@ -149,12 +155,12 @@ export function TripsPage() {
             Privacy settings, then start recording again.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="secondary" className="min-h-11">
+            <Button asChild size="md" variant="secondary" className="min-h-11">
               <Link to={APP_ROUTES.privacy}>Enable in Privacy settings</Link>
             </Button>
             {feedback?.kind === 'consent_denied' ? (
               <Button
-                size="sm"
+                size="md"
                 variant="ghost"
                 className="min-h-11"
                 onClick={() => setFeedback(null)}
@@ -187,7 +193,7 @@ export function TripsPage() {
           {recordingTrip ? (
             <Button
               variant="danger"
-              size="sm"
+              size="md"
               className="min-h-11"
               disabled={stopRecordingMut.isPending}
               onClick={() => stopRecordingMut.mutate(recordingTrip.device_id)}
@@ -196,7 +202,7 @@ export function TripsPage() {
             </Button>
           ) : (
             <Button
-              size="sm"
+              size="md"
               className="min-h-11"
               disabled={startRecordingMut.isPending}
               onClick={() => {
@@ -224,18 +230,30 @@ export function TripsPage() {
             <li key={t.id}>
               <Link
                 to={tripDetailPath(t.id)}
-                className="flex min-h-11 items-center justify-between rounded-geo border border-border bg-surface px-4 py-3 hover:bg-surface-elevated"
+                className="group flex min-h-11 items-center justify-between gap-3 rounded-geo border border-border bg-surface px-4 py-3 transition hover:border-accent/40"
               >
-                <div>
-                  <p className="font-medium text-text">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-text">
                     {deviceLabel.get(t.device_id) ?? t.device_id.slice(0, 8)}
                   </p>
-                  <p className="text-xs text-text-muted">
+                  <p className="mt-0.5 text-xs tabular-nums text-text-muted">
                     {formatDistance(t.distance_m)} · {formatDuration(t.started_at, t.ended_at)} ·{' '}
                     {t.point_count} pts
                   </p>
                 </div>
-                <span className="geo-mono text-xs capitalize text-accent-2">{t.status}</span>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <span
+                    className={`geo-mono inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${tripStatusBadgeClass(t.status)}`}
+                  >
+                    {t.status}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="text-sm text-text-muted transition group-hover:translate-x-0.5 group-hover:text-accent"
+                  >
+                    →
+                  </span>
+                </div>
               </Link>
             </li>
           ))}

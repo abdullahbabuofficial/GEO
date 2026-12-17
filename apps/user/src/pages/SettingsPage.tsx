@@ -10,7 +10,7 @@ import {
   isAuthMe,
   type ThemePreference,
 } from '@geo/api-client';
-import { Button, Switch, useToast } from '@geo/ui';
+import { Button, Switch, useTheme, useToast } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const schema = z.object({
@@ -24,6 +24,7 @@ type FormValues = z.infer<typeof schema>;
 
 export function SettingsPage() {
   const toast = useToast();
+  const { setTheme } = useTheme();
   const qc = useQueryClient();
   const meQ = useQuery({
     queryKey: ['auth', 'me'],
@@ -69,7 +70,8 @@ export function SettingsPage() {
           quiet_hours: values.quietHours,
         },
       }),
-    onSuccess: () => {
+    onSuccess: (_data, values) => {
+      setTheme(values.theme);
       void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
       toast.push({ title: 'Saved', description: 'Preferences updated.', tone: 'success' });
     },
@@ -104,28 +106,36 @@ export function SettingsPage() {
         <label className="block text-sm">
           <span className="text-text-muted">Display name</span>
           <input
-            className="mt-1 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
+            className="mt-1 min-h-11 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
+            aria-invalid={errors.displayName ? true : undefined}
+            aria-describedby={errors.displayName ? 'display-name-error' : undefined}
             {...register('displayName')}
           />
           {errors.displayName ? (
-            <span className="mt-1 block text-xs text-critical">{errors.displayName.message}</span>
+            <span id="display-name-error" role="alert" className="mt-1 block text-xs text-critical">
+              {errors.displayName.message}
+            </span>
           ) : null}
         </label>
         <label className="block text-sm">
           <span className="text-text-muted">Alert email</span>
           <input
-            className="mt-1 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
+            className="mt-1 min-h-11 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
             type="email"
+            aria-invalid={errors.alertEmail ? true : undefined}
+            aria-describedby={errors.alertEmail ? 'alert-email-error' : undefined}
             {...register('alertEmail')}
           />
           {errors.alertEmail ? (
-            <span className="mt-1 block text-xs text-critical">{errors.alertEmail.message}</span>
+            <span id="alert-email-error" role="alert" className="mt-1 block text-xs text-critical">
+              {errors.alertEmail.message}
+            </span>
           ) : null}
         </label>
         <label className="block text-sm">
           <span className="text-text-muted">Theme</span>
           <select
-            className="mt-1 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
+            className="mt-1 min-h-11 w-full rounded-geo border border-border bg-surface-elevated px-3 py-2 text-text"
             {...register('theme')}
           >
             <option value="system">System</option>
@@ -133,7 +143,7 @@ export function SettingsPage() {
             <option value="light">Light</option>
           </select>
         </label>
-        <label className="flex items-center justify-between rounded-geo border border-border bg-surface px-4 py-3">
+        <label className="flex min-h-11 items-center justify-between gap-4 rounded-geo border border-border bg-surface px-4 py-3">
           <span className="text-sm text-text">Quiet hours</span>
           <Controller
             name="quietHours"
@@ -143,10 +153,11 @@ export function SettingsPage() {
             )}
           />
         </label>
-        <Button type="submit" disabled={saveM.isPending || !isDirty}>
+        <Button type="submit" size="md" className="min-h-11" disabled={saveM.isPending || !isDirty}>
           {saveM.isPending ? 'Saving…' : 'Save'}
         </Button>
       </form>
     </DemoPage>
   );
 }
+

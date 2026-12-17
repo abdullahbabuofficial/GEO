@@ -1,24 +1,47 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
   deriveViewState,
   isApiClientError,
+  isServiceUnavailable,
   type ConsentPurpose,
 } from '@geo/api-client';
 import { Switch, useToast } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
-const CHANNELS: { purpose: ConsentPurpose; label: string }[] = [
-  { purpose: 'notifications', label: 'Master notifications' },
-  { purpose: 'notifications_geofence', label: 'Geofence enter/exit' },
-  { purpose: 'notifications_trust', label: 'Trust anomalies' },
-  { purpose: 'notifications_offline', label: 'Device offline' },
-  { purpose: 'notifications_sim', label: 'SIM swap contextual' },
+const CHANNELS: { purpose: ConsentPurpose; label: string; description: string }[] = [
+  {
+    purpose: 'notifications',
+    label: 'Master notifications',
+    description: 'Enable or pause private alert delivery across all channels.',
+  },
+  {
+    purpose: 'notifications_geofence',
+    label: 'Geofence enter/exit',
+    description: 'Alert when an authorized device crosses a saved place boundary.',
+  },
+  {
+    purpose: 'notifications_trust',
+    label: 'Trust anomalies',
+    description: 'Alert on advisory confidence drops or unexpected evidence gaps.',
+  },
+  {
+    purpose: 'notifications_offline',
+    label: 'Device offline',
+    description: 'Alert when a live device stops reporting past its freshness window.',
+  },
+  {
+    purpose: 'notifications_sim',
+    label: 'SIM swap contextual',
+    description: 'Alert on carrier or Simulated SIM-swap events when enrichment is active.',
+  },
 ];
 
 export function NotificationsPage() {
   const toast = useToast();
   const qc = useQueryClient();
+  const [saveError, setSaveError] = useState<string | null>(null);
   const consentsQ = useQuery({
     queryKey: ['consents'],
     queryFn: () => api.consents.list(),
@@ -31,20 +54,31 @@ export function NotificationsPage() {
   const upsertM = useMutation({
     mutationFn: (input: { purpose: ConsentPurpose; granted: boolean }) =>
       api.consents.upsert({ purpose: input.purpose, granted: input.granted, version: '1' }),
+    onMutate: () => {
+      setSaveError(null);
+    },
     onSuccess: () => {
+      setSaveError(null);
       void qc.invalidateQueries({ queryKey: ['consents'] });
     },
     onError: (err) => {
+      const description = isServiceUnavailable(err)
+        ? 'Service unavailable. Try again shortly.'
+        : isApiClientError(err)
+          ? err.message
+          : 'Could not update preference.';
+      setSaveError(description);
       toast.push({
         title: 'Update failed',
-        description: isApiClientError(err) ? err.message : 'Could not update preference.',
+        description,
         tone: 'critical',
       });
     },
   });
 
   const derivedState = deriveViewState([consentsQ], false);
-  const masterOff = byPurpose.get('notifications')?.granted === false;
+  const masterGranted = byPurpose.get('notifications')?.granted ?? false;
+  const masterOff = !masterGranted;
 
   return (
     <DemoPage
@@ -55,17 +89,44 @@ export function NotificationsPage() {
       emptyTitle="No channels"
       emptyDescription="Enable at least one private notification channel."
     >
-      <div className="space-y-4 rounded-geo border border-border bg-surface p-4">
-        {CHANNELS.map(({ purpose, label }) => {
+      {saveError ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mb-4 rounded-geo border border-critical/40 bg-critical/10 px-4 py-3 text-sm text-critical"
+        >
+          {saveError}
+        </div>
+      ) : null}
+
+      {masterOff ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-text"
+        >
+          Master notifications are turned off. Enable{' '}
+          <span className="font-medium">Master notifications</span> below to configure individual
+          alert channels.
+        </div>
+      ) : null}
+
+      <div className="divide-y divide-border rounded-geo border border-border bg-surface px-4 py-1">
+        {CHANNELS.map(({ purpose, label, description }) => {
           const granted = byPurpose.get(purpose)?.granted ?? false;
           const disabled =
             purpose !== 'notifications' && masterOff && upsertM.variables?.purpose !== purpose;
           return (
             <label
               key={purpose}
-              className="flex items-center justify-between gap-4 text-sm text-text"
+              className="flex min-h-11 items-center justify-between gap-4 py-2 text-sm text-text"
             >
-              <span className={disabled ? 'text-text-muted' : undefined}>{label}</span>
+              <span className="min-w-0">
+                <span className={`block font-medium ${disabled ? 'text-text-muted' : 'text-text'}`}>
+                  {label}
+                </span>
+                <span className="mt-0.5 block text-xs text-text-muted">{description}</span>
+              </span>
               <Switch
                 checked={granted}
                 disabled={upsertM.isPending || disabled}
@@ -82,3 +143,4 @@ export function NotificationsPage() {
     </DemoPage>
   );
 }
+

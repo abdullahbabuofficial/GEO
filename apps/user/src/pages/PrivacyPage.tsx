@@ -34,6 +34,7 @@ export function PrivacyPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const [deniedPurposeNotice, setDeniedPurposeNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
@@ -61,8 +62,12 @@ export function PrivacyPage() {
   const upsertM = useMutation({
     mutationFn: (input: { purpose: ConsentPurpose; granted: boolean }) =>
       api.consents.upsert({ purpose: input.purpose, granted: input.granted, version: '1' }),
+    onMutate: () => {
+      setSaveError(null);
+    },
     onSuccess: (_data, vars) => {
       setDeniedPurposeNotice(null);
+      setSaveError(null);
       void qc.invalidateQueries({ queryKey: ['consents'] });
       void qc.invalidateQueries({ queryKey: ['locations', 'live'] });
       toast.push({
@@ -77,6 +82,7 @@ export function PrivacyPage() {
       if (isConsentDenied(err)) {
         const purpose = extractConsentPurpose(err) ?? vars.purpose;
         setDeniedPurposeNotice(purpose);
+        setSaveError(null);
         void qc.invalidateQueries({ queryKey: ['consents'] });
         toast.push({
           title: 'Consent removed',
@@ -85,13 +91,15 @@ export function PrivacyPage() {
         });
         return;
       }
+      const description = isServiceUnavailable(err)
+        ? 'Service unavailable. Try again shortly.'
+        : isApiClientError(err)
+          ? err.message
+          : 'Could not update consent.';
+      setSaveError(description);
       toast.push({
         title: isServiceUnavailable(err) ? 'Service unavailable' : 'Update failed',
-        description: isServiceUnavailable(err)
-          ? 'Service unavailable. Try again shortly.'
-          : isApiClientError(err)
-            ? err.message
-            : 'Could not update consent.',
+        description,
         tone: 'critical',
       });
     },
@@ -125,7 +133,10 @@ export function PrivacyPage() {
         </p>
         <p>
           Carrier evidence from the CAMARA sandbox is labeled{' '}
-          <strong className="text-warning">Simulated</strong> until a real provider is approved.
+          <span className="geo-mono inline-flex items-center whitespace-nowrap rounded-md border border-warning/40 bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+            Simulated
+          </span>{' '}
+          until a real provider is approved.
         </p>
       </div>
 
@@ -135,8 +146,18 @@ export function PrivacyPage() {
           aria-live="polite"
           className="mt-4 rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-text"
         >
-          Consent for <span className="font-mono text-warning">{activeDeniedPurpose}</span> is
+          Consent for <span className="geo-mono text-warning">{activeDeniedPurpose}</span> is
           disabled. Toggle the switch below to grant it again.
+        </div>
+      ) : null}
+
+      {saveError ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-4 rounded-geo border border-critical/40 bg-critical/10 px-4 py-3 text-sm text-critical"
+        >
+          {saveError}
         </div>
       ) : null}
 
@@ -146,26 +167,39 @@ export function PrivacyPage() {
         </p>
       ) : null}
 
-      <section className="mt-4 space-y-3 rounded-geo border border-border bg-surface p-4">
-        <h2 className="text-sm font-semibold text-text">Purpose consents</h2>
-        {PRIVACY_CONSENTS.map(({ purpose, label, hint }) => {
-          const granted = byPurpose.get(purpose)?.granted ?? false;
-          return (
-            <div key={purpose} className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm text-text">{label}</p>
-                <p className="text-xs text-text-muted">{hint}</p>
+      <section className="mt-4 rounded-geo border border-border bg-surface p-4">
+        <h2 className="mb-2 text-sm font-semibold text-text">Purpose consents</h2>
+        <div className="divide-y divide-border">
+          {PRIVACY_CONSENTS.map(({ purpose, label, hint }) => {
+            const granted = byPurpose.get(purpose)?.granted ?? false;
+            return (
+              <div
+                key={purpose}
+                className="flex min-h-11 items-center justify-between gap-4 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium text-text">{label}</p>
+                    {purpose === 'camara_enrichment' ? (
+                      <span className="geo-mono inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-warning/40 bg-warning/15 px-1.5 py-0.5 text-[11px] font-medium text-warning">
+                        Simulated
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-text-muted">{hint}</p>
+                </div>
+                <Switch
+                  checked={granted}
+                  disabled={upsertM.isPending || !isOnline}
+                  aria-label={label}
+                  onCheckedChange={(next) => upsertM.mutate({ purpose, granted: next })}
+                />
               </div>
-              <Switch
-                checked={granted}
-                disabled={upsertM.isPending || !isOnline}
-                aria-label={label}
-                onCheckedChange={(next) => upsertM.mutate({ purpose, granted: next })}
-              />
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </section>
     </DemoPage>
   );
 }
+

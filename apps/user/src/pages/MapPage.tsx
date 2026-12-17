@@ -53,6 +53,7 @@ function readMapThemeColors(): MapThemePalette {
 interface MarkerEntry {
   marker: Marker;
   color: string;
+  label: string;
 }
 
 function upsertLiveLayer(
@@ -64,6 +65,7 @@ function upsertLiveLayer(
   accuracyM: number,
   stale: boolean,
   colors: MapThemePalette,
+  label: string,
 ) {
   const sourceId = `accuracy-${key}`;
   const fillId = `${sourceId}-fill`;
@@ -100,10 +102,14 @@ function upsertLiveLayer(
   const existingMarker = markers.get(key);
   if (existingMarker && existingMarker.color === markerColor) {
     existingMarker.marker.setLngLat([lon, lat]);
+    if (existingMarker.label !== label) {
+      existingMarker.marker.getElement?.()?.setAttribute('aria-label', label);
+      existingMarker.label = label;
+    }
   } else {
     existingMarker?.marker.remove();
-    const marker = addMarker(map, [lon, lat], { color: markerColor });
-    markers.set(key, { marker, color: markerColor });
+    const marker = addMarker(map, [lon, lat], { color: markerColor, label });
+    markers.set(key, { marker, color: markerColor, label });
   }
 }
 
@@ -289,6 +295,7 @@ export function MapPage() {
     (map: Map) => {
       const colors = readMapThemeColors();
       const activeKeys = new Set<string>();
+      const deviceNameById = new globalThis.Map(devices.map((d) => [d.id, d.label]));
 
       if (loc.fix) {
         activeKeys.add('this-device');
@@ -301,12 +308,15 @@ export function MapPage() {
           loc.fix.accuracy,
           false,
           colors,
+          'Live location marker for this browser',
         );
       }
 
       for (const point of livePoints) {
         const key = `device-${point.device_id}`;
         activeKeys.add(key);
+        const deviceName =
+          deviceNameById.get(point.device_id) ?? `device ${point.device_id.slice(0, 8)}`;
         upsertLiveLayer(
           map,
           markersRef.current,
@@ -316,6 +326,7 @@ export function MapPage() {
           point.accuracy_m ?? 40,
           point.stale,
           colors,
+          `${point.stale ? 'Stale' : 'Live'} location marker for ${deviceName}`,
         );
       }
 
@@ -325,7 +336,7 @@ export function MapPage() {
         }
       }
     },
-    [loc.fix, livePoints],
+    [loc.fix, livePoints, devices],
   );
 
   useEffect(() => {
@@ -583,7 +594,7 @@ export function MapPage() {
                 </p>
                 <Link
                   to={APP_ROUTES.alerts}
-                  className="mt-1 inline-block text-accent underline-offset-2 hover:underline"
+                  className="mt-1 inline-flex min-h-11 items-center text-accent underline-offset-2 hover:underline"
                 >
                   View alerts
                 </Link>

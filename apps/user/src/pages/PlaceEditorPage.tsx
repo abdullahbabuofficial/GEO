@@ -61,7 +61,7 @@ export function PlaceEditorPage() {
       hideSwitcher
     >
       <div className="overflow-hidden rounded-geo border border-border bg-bg">
-        <div className="relative h-64 bg-[radial-gradient(circle_at_30%_40%,#172235,transparent_55%),linear-gradient(160deg,#080D18,#101827)]">
+        <div className="relative h-64 bg-surface-elevated">
           <LazyMapView
             ref={mapRef}
             className="absolute inset-0"
@@ -76,7 +76,7 @@ export function PlaceEditorPage() {
               setRadiusM(draft.radiusMeters);
             }}
           />
-          <p className="pointer-events-none absolute bottom-2 left-2 right-2 rounded-geo bg-surface/80 px-2 py-1 text-center text-[11px] text-text-muted backdrop-blur">
+          <p className="pointer-events-none absolute bottom-2 left-2 right-2 rounded-geo border border-border bg-surface/90 px-3 py-1.5 text-center text-xs text-text backdrop-blur">
             Click map to draw a circle · values sync into the form below
           </p>
         </div>
@@ -95,7 +95,7 @@ export function PlaceEditorPage() {
             <input
               type="number"
               min={1}
-              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono tabular-nums text-text"
               value={radiusM}
               onChange={(e) => setRadiusM(Number(e.target.value))}
               aria-label="Radius meters"
@@ -104,7 +104,7 @@ export function PlaceEditorPage() {
           <label className="block text-sm">
             <span className="text-text-muted">Center lat, lng</span>
             <input
-              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono text-text"
+              className="mt-1 min-h-11 w-full rounded-geo border border-border bg-bg px-3 py-2 font-mono tabular-nums text-text"
               value={coords}
               onChange={(e) => setCoords(e.target.value)}
               placeholder="latitude, longitude"
@@ -116,8 +116,10 @@ export function PlaceEditorPage() {
               {formError}
             </p>
           ) : null}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
+              size="md"
+              className="min-h-11"
               disabled={createMut.isPending || saveLocked}
               aria-busy={createMut.isPending || saveLocked}
               onClick={() => {
@@ -135,7 +137,7 @@ export function PlaceEditorPage() {
             >
               {createMut.isPending || saveLocked ? 'Saving…' : 'Save place'}
             </Button>
-            <Button asChild variant="secondary">
+            <Button asChild variant="secondary" size="md" className="min-h-11">
               <Link to={APP_ROUTES.places}>Cancel</Link>
             </Button>
           </div>

@@ -2,13 +2,22 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
+  Button,
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownTrigger,
   SkipLink,
   StateSwitcher,
   StateView,
   useDocumentTitle,
+  useTheme,
+  type ThemeMode,
   type ViewState,
 } from '@geo/ui';
 import { useViewState } from '../hooks/useViewState';
+
+const THEME_MODES: readonly ThemeMode[] = ['dark', 'light', 'system'];
 
 export function DemoPage({
   title,
@@ -36,7 +45,9 @@ export function DemoPage({
   const { state: urlState, setState } = useViewState();
   const [params] = useSearchParams();
   const state = params.has('state') ? urlState : (derivedState ?? urlState);
-  const reduce = useReducedMotion();
+  const { theme, setTheme, reducedMotion } = useTheme();
+  const systemReduced = useReducedMotion();
+  const reduce = reducedMotion || Boolean(systemReduced);
 
   useDocumentTitle(title);
 
@@ -44,11 +55,52 @@ export function DemoPage({
     <div className="relative flex min-h-full w-full flex-col">
       <SkipLink href="#main-content" />
 
+      <header className="flex shrink-0 items-center justify-end px-4 pt-3 sm:px-6">
+        <Dropdown>
+          <DropdownTrigger asChild>
+            <Button
+              variant="ghost"
+              size="md"
+              className="min-h-11 shrink-0 px-3 text-xs sm:text-sm"
+              aria-label={`Theme: ${theme}`}
+            >
+              <span>Theme</span>
+              <span
+                className="geo-mono text-[11px] uppercase text-text-muted"
+                aria-hidden="true"
+              >
+                ▾
+              </span>
+            </Button>
+          </DropdownTrigger>
+          <DropdownContent align="end">
+            {THEME_MODES.map((mode) => {
+              const selected = theme === mode;
+              return (
+                <DropdownItem
+                  key={mode}
+                  onSelect={() => setTheme(mode)}
+                  className="min-h-11 justify-between gap-4 capitalize"
+                >
+                  <span>{mode}</span>
+                  {selected ? (
+                    <span aria-hidden="true" className="text-accent">
+                      ✓
+                    </span>
+                  ) : null}
+                  {selected ? <span className="sr-only"> (current)</span> : null}
+                </DropdownItem>
+              );
+            })}
+          </DropdownContent>
+        </Dropdown>
+      </header>
+
       <main
         id="main-content"
         tabIndex={-1}
         aria-busy={state === 'loading' || undefined}
-        className="relative mx-auto my-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6 md:px-8"
+        className="relative mx-auto my-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6 md:px-8 focus:outline-none"
       >
         <motion.header
           initial={reduce ? false : { opacity: 0, y: 10 }}
