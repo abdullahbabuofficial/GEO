@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -56,6 +56,7 @@ export function SecurityPage() {
   const [ceremonyStatus, setCeremonyStatus] = useState<string | null>(null);
   const [ceremonyError, setCeremonyError] = useState<string | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<AuthSession | null>(null);
+  const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const credsQ = useQuery({
@@ -292,7 +293,8 @@ export function SecurityPage() {
                     size="md"
                     className="min-h-11 shrink-0 whitespace-nowrap"
                     disabled={revokeM.isPending}
-                    onClick={() => {
+                    onClick={(event) => {
+                      revokeTriggerRef.current = event.currentTarget;
                       setRevokeError(null);
                       setPendingRevoke(s);
                     }}
@@ -324,7 +326,15 @@ export function SecurityPage() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const trigger = revokeTriggerRef.current;
+            if (trigger && trigger.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Revoke session?</DialogTitle>
             <DialogDescription>

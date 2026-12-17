@@ -77,8 +77,7 @@ export function NotificationsPage() {
   });
 
   const derivedState = deriveViewState([consentsQ], false);
-  const masterGranted = byPurpose.get('notifications')?.granted ?? false;
-  const masterOff = !masterGranted;
+  const masterOff = byPurpose.get('notifications')?.granted === false;
 
   return (
     <DemoPage

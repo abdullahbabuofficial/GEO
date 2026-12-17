@@ -656,54 +656,62 @@ test.describe("User PWA interactive E2E owner journeys", () => {
 
     await setThemeBeforeLoad(page, "dark");
 
-    // 1. DeviceDetailPage revoke confirmation
+    // 1. DeviceDetailPage revoke confirmation + focus restoration
     await page.goto(`${USER_BASE}/app/devices/${DEVICE_1}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Revoke device" }).click();
+    const revokeDeviceBtn = page.getByRole("button", { name: "Revoke device" });
+    await revokeDeviceBtn.click();
     let dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Revoke device?" })).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
+    await expect(revokeDeviceBtn).toBeFocused();
     expect(deviceRevokes).toBe(0);
-    await page.getByRole("button", { name: "Revoke device" }).click();
+    await revokeDeviceBtn.click();
     await dialog.getByRole("button", { name: "Confirm revoke" }).click();
     await expect.poll(() => deviceRevokes).toBe(1);
 
-    // 2. PlaceDetailPage delete confirmation
+    // 2. PlaceDetailPage delete confirmation + focus restoration
     await page.goto(`${USER_BASE}/app/places/${PLACE_1}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Delete place" }).click();
+    const deletePlaceBtn = page.getByRole("button", { name: "Delete place" });
+    await deletePlaceBtn.click();
     dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Delete place?" })).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(deletePlaceBtn).toBeFocused();
     expect(placeDeletes).toBe(0);
-    await page.getByRole("button", { name: "Delete place" }).click();
+    await deletePlaceBtn.click();
     await dialog.getByRole("button", { name: "Confirm delete" }).click();
     await expect.poll(() => placeDeletes).toBe(1);
     await expect(page).toHaveURL(/\/app\/places$/);
 
-    // 3. TripDetailPage delete confirmation
+    // 3. TripDetailPage delete confirmation + focus restoration
     await page.goto(`${USER_BASE}/app/trips/${TRIP_1}`, { waitUntil: "networkidle" });
     await expect(page.getByRole("link", { name: "Back to trips" })).toBeVisible();
-    await page.getByRole("button", { name: "Delete trip" }).click();
+    const deleteTripBtn = page.getByRole("button", { name: "Delete trip" });
+    await deleteTripBtn.click();
     dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Delete recorded trip?" })).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(deleteTripBtn).toBeFocused();
     expect(tripDeletes).toBe(0);
-    await page.getByRole("button", { name: "Delete trip" }).click();
+    await deleteTripBtn.click();
     await dialog.getByRole("button", { name: "Confirm delete" }).click();
     await expect.poll(() => tripDeletes).toBe(1);
     await expect(page).toHaveURL(/\/app\/trips$/);
 
-    // 4. SecurityPage single Sign out + Current badge + session revoke confirmation
+    // 4. SecurityPage single Sign out + Current badge + session revoke confirmation + focus restoration
     await page.goto(`${USER_BASE}/app/security`, { waitUntil: "networkidle" });
     await expect(page.getByText("YubiKey 5C NFC")).toBeVisible();
     await expect(page.getByText("Current", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(1);
-    await page.getByRole("button", { name: "Revoke" }).click();
+    const revokeSessionBtn = page.getByRole("button", { name: "Revoke" });
+    await revokeSessionBtn.click();
     dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Revoke session?" })).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(revokeSessionBtn).toBeFocused();
     expect(sessionRevokes).toBe(0);
-    await page.getByRole("button", { name: "Revoke" }).click();
+    await revokeSessionBtn.click();
     await dialog.getByRole("button", { name: "Confirm revoke" }).click();
     await expect.poll(() => sessionRevokes).toBe(1);
   });

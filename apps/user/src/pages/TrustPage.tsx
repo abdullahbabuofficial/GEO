@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -102,6 +103,8 @@ function getSignalBadge(signal: Partial<TrustSignal>): { text: string; className
 }
 
 export function TrustPage() {
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+
   const devicesQ = useQuery({
     queryKey: ['devices'],
     queryFn: () => api.devices.list(),
@@ -120,7 +123,13 @@ export function TrustPage() {
     [devicesQ, liveQ],
     devicesQ.isSuccess && devices.length === 0,
   );
-  const isRefreshing = devicesQ.isFetching || liveQ.isFetching;
+
+  const handleManualRefresh = () => {
+    setManualRefreshing(true);
+    void Promise.all([devicesQ.refetch(), liveQ.refetch()]).finally(() => {
+      setManualRefreshing(false);
+    });
+  };
 
   return (
     <DemoPage
@@ -129,23 +138,17 @@ export function TrustPage() {
       emptyTitle="No assessments"
       emptyDescription="Trust scores appear once enrolled devices report location evidence."
       derivedState={derivedState}
-      onRetry={() => {
-        void devicesQ.refetch();
-        void liveQ.refetch();
-      }}
+      onRetry={handleManualRefresh}
       partialDescription="Device list loaded; live or trust evidence incomplete."
       headerActions={
         <Button
           variant="secondary"
           size="md"
           className="min-h-11 shrink-0 whitespace-nowrap"
-          disabled={isRefreshing}
-          onClick={() => {
-            void devicesQ.refetch();
-            void liveQ.refetch();
-          }}
+          disabled={manualRefreshing}
+          onClick={handleManualRefresh}
         >
-          {isRefreshing ? 'Refreshing…' : 'Refresh'}
+          {manualRefreshing ? 'Refreshing…' : 'Refresh'}
         </Button>
       }
     >
@@ -192,18 +195,24 @@ export function TrustPage() {
                   </Link>
                 </h2>
                 <div className="flex shrink-0 items-baseline gap-1">
+                  <span className="sr-only">
+                    {score === null
+                      ? 'Trust score unavailable'
+                      : `Advisory trust score ${score} out of 100`}
+                  </span>
                   <span
+                    aria-hidden="true"
                     className="geo-mono text-lg font-semibold tabular-nums text-accent"
-                    aria-label={
-                      score === null
-                        ? 'Trust score unavailable'
-                        : `Advisory trust score ${score} out of 100`
-                    }
                   >
                     {score === null ? '—' : score}
                   </span>
                   {score !== null ? (
-                    <span className="geo-mono text-xs tabular-nums text-text-muted">/100</span>
+                    <span
+                      aria-hidden="true"
+                      className="geo-mono text-xs tabular-nums text-text-muted"
+                    >
+                      /100
+                    </span>
                   ) : null}
                 </div>
               </div>

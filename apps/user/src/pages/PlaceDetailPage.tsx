@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -27,6 +27,7 @@ export function PlaceDetailPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const placeQ = useQuery({
@@ -116,6 +117,7 @@ export function PlaceDetailPage() {
               <Link to={APP_ROUTES.places}>Back to places</Link>
             </Button>
             <Button
+              ref={deleteTriggerRef}
               variant="danger"
               size="md"
               className="min-h-11"
@@ -140,7 +142,15 @@ export function PlaceDetailPage() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const trigger = deleteTriggerRef.current;
+            if (trigger && trigger.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Delete place?</DialogTitle>
             <DialogDescription>

@@ -106,6 +106,7 @@ export function TripDetailPage() {
   const qc = useQueryClient();
   const mapRef = useRef<MapViewHandle>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const tripQ = useQuery({
@@ -219,6 +220,7 @@ export function TripDetailPage() {
             <Link to={APP_ROUTES.trips}>Back to trips</Link>
           </Button>
           <Button
+            ref={deleteTriggerRef}
             variant="danger"
             size="md"
             className="min-h-11"
@@ -242,7 +244,15 @@ export function TripDetailPage() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const trigger = deleteTriggerRef.current;
+            if (trigger && trigger.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Delete recorded trip?</DialogTitle>
             <DialogDescription>

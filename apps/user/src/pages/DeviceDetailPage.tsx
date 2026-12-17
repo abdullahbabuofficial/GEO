@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -37,6 +37,7 @@ export function DeviceDetailPage() {
   const [consentDenied, setConsentDenied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
+  const revokeTriggerRef = useRef<HTMLButtonElement>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const deviceQ = useQuery({
@@ -219,6 +220,7 @@ export function DeviceDetailPage() {
               <Link to={APP_ROUTES.devices}>Back to devices</Link>
             </Button>
             <Button
+              ref={revokeTriggerRef}
               variant="danger"
               size="md"
               className="min-h-11"
@@ -243,7 +245,15 @@ export function DeviceDetailPage() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const trigger = revokeTriggerRef.current;
+            if (trigger && trigger.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Revoke device?</DialogTitle>
             <DialogDescription>

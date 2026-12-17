@@ -39,7 +39,7 @@ export function SettingsPage() {
     control,
     handleSubmit,
     reset,
-    formState: { errors, isDirty },
+    formState: { errors, isDirty, dirtyFields },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -61,7 +61,7 @@ export function SettingsPage() {
   }, [me, reset, settings.alert_email, settings.quiet_hours]);
 
   const saveM = useMutation({
-    mutationFn: (values: FormValues) =>
+    mutationFn: ({ values }: { values: FormValues; themeChanged: boolean }) =>
       api.auth.updateProfile({
         display_name: values.displayName,
         theme_preference: values.theme,
@@ -70,8 +70,10 @@ export function SettingsPage() {
           quiet_hours: values.quietHours,
         },
       }),
-    onSuccess: (_data, values) => {
-      setTheme(values.theme);
+    onSuccess: (_data, { values, themeChanged }) => {
+      if (themeChanged) {
+        setTheme(values.theme);
+      }
       void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
       toast.push({ title: 'Saved', description: 'Preferences updated.', tone: 'success' });
     },
@@ -100,7 +102,7 @@ export function SettingsPage() {
         className="max-w-md space-y-4"
         onSubmit={handleSubmit((values) => {
           if (!me) return;
-          saveM.mutate(values);
+          saveM.mutate({ values, themeChanged: Boolean(dirtyFields.theme) });
         })}
       >
         <label className="block text-sm">
