@@ -3,6 +3,7 @@ package observability
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -13,22 +14,46 @@ import (
 
 func TestRedactingHandler_RedactsSensitiveKeys(t *testing.T) {
 	var buf bytes.Buffer
-	inner := slog.NewJSONHandler(&buf, nil)
+	inner := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})
 	logger := slog.New(&RedactingHandler{inner: inner})
 	logger.Info("event", "latitude", 1.23, "token", "secret", "device_id", "abc")
-	out := buf.String()
-	if strings.Contains(out, "1.23") || strings.Contains(out, "secret") {
-		t.Fatalf("expected redaction, got %s", out)
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "abc") {
-		t.Fatalf("expected device_id preserved, got %s", out)
+	if rec["latitude"] != "[REDACTED]" || rec["token"] != "[REDACTED]" {
+		t.Fatalf("expected redacted attributes, got %#v", rec)
+	}
+	if rec["device_id"] != "abc" {
+		t.Fatalf("expected device_id preserved, got %#v", rec["device_id"])
+	}
+	if _, ok := rec["time"]; ok {
+		t.Fatalf("time attribute should be removed in this test: %#v", rec)
 	}
 	_ = context.Background()
 }
 
 func TestRedactingHandler_RedactsMessageBodiesAndValues(t *testing.T) {
 	var buf bytes.Buffer
-	logger := NewLoggerWithWriter(&buf, "camara-bridge", slog.LevelInfo)
+	inner := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			// Drop the clock so a fractional timestamp cannot collide with a
+			// coordinate fragment such as "1.2".
+			if len(groups) == 0 && a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})
+	logger := slog.New(&RedactingHandler{inner: inner}).With("service", "camara-bridge")
 
 	logger.Info("rx latitude=1.2 longitude=4.56")
 	logger.Info("fix lat=23.8 lon=90.4 msisdn=+8801711000000")
@@ -38,8 +63,7 @@ func TestRedactingHandler_RedactsMessageBodiesAndValues(t *testing.T) {
 		"device_id", "dev-safe-1",
 	)
 
-	out := buf.String()
-	for _, forbidden := range []string{
+	forbidden := []string{
 		"1.2",
 		"4.56",
 		"23.8",
@@ -49,19 +73,42 @@ func TestRedactingHandler_RedactsMessageBodiesAndValues(t *testing.T) {
 		"+8801711000000",
 		"+8801999888777",
 		"superSecretJwt123",
-	} {
-		if strings.Contains(out, forbidden) {
-			t.Fatalf("expected %q to be redacted in log output: %s", forbidden, out)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 log records, got %d: %s", len(lines), buf.String())
+	}
+	for i, line := range lines {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("line %d: %v", i, err)
+		}
+		if _, ok := rec["time"]; ok {
+			t.Fatalf("line %d still has a time attribute: %s", i, line)
+		}
+		msg, _ := rec["msg"].(string)
+		detail, _ := rec["detail"].(string)
+		errText, _ := rec["err"].(string)
+		for _, secret := range forbidden {
+			for _, field := range []string{msg, detail, errText} {
+				if strings.Contains(field, secret) {
+					t.Fatalf("line %d field still contains %q: %s", i, secret, line)
+				}
+			}
+		}
+		if !strings.Contains(msg, "[REDACTED]") && !strings.Contains(detail, "[REDACTED]") && !strings.Contains(errText, "[REDACTED]") {
+			t.Fatalf("line %d missing [REDACTED]: %s", i, line)
 		}
 	}
-	if !strings.Contains(out, "[REDACTED]") {
-		t.Fatalf("expected [REDACTED] placeholder in output: %s", out)
+	var last map[string]any
+	if err := json.Unmarshal([]byte(lines[2]), &last); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "dev-safe-1") {
-		t.Fatalf("expected safe device_id preserved in output: %s", out)
+	if last["device_id"] != "dev-safe-1" {
+		t.Fatalf("device_id = %#v", last["device_id"])
 	}
-	if !strings.Contains(out, `"service":"camara-bridge"`) {
-		t.Fatalf("expected service tag in output: %s", out)
+	if last["service"] != "camara-bridge" {
+		t.Fatalf("service = %#v", last["service"])
 	}
 }
 

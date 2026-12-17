@@ -267,6 +267,11 @@ export function isUnauthorizedError(err: unknown): boolean {
   return isApiClientError(err) && err.status === 401;
 }
 
+export function isSetupRequiredError(err: unknown): boolean {
+  if (!isApiClientError(err) || err.status !== 409) return false;
+  return err.code === 'setup_required' || /setup_required/i.test(err.message);
+}
+
 /** 401, or 403 step-up barrier from admin routes. */
 export function isAuthBarrierError(err: unknown): boolean {
   if (!isApiClientError(err)) return false;
@@ -511,6 +516,7 @@ export interface AuthLoginVerifyResponse {
   sessionId: string;
   expiresAt: string;
   stepUp: boolean;
+  step_up_expires_at?: string;
 }
 
 export interface AuthRecoveryRequest {
@@ -1125,6 +1131,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
             ceremonyId,
             assertion: body.assertion,
             ...(body.sessionId ? { sessionId: body.sessionId } : {}),
+            ...(body.step_up !== undefined ? { step_up: body.step_up } : {}),
           },
           idempotent: true,
           csrf: true,
@@ -1313,6 +1320,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     locations: {
+      // 200 points:[] is a genuine empty set. HTTP 503 code service_unavailable
+      // message redis_unavailable means the live store could not be read.
       live: () => request<LiveLocationResponse>('/api/v1/locations/live'),
     },
 

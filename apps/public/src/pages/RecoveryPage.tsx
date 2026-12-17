@@ -1,22 +1,24 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   api,
   isApiClientError,
+  isAuthMe,
   isOfflineError,
   isRateLimited,
   isServiceUnavailable,
+  isSetupCompleted,
 } from '@geo/api-client';
-import { PUBLIC_ROUTES, resolveUserAppURL } from '@geo/config';
+import { APP_ROUTES, PUBLIC_ROUTES, resolveUserAppURL, safeReturnPath } from '@geo/config';
 import { Button } from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 const schema = z.object({
-  code: z.string().min(8, 'Recovery code required'),
+  code: z.string().trim().min(8, 'Recovery code required'),
 });
 
 type Values = z.infer<typeof schema>;
@@ -63,8 +65,20 @@ function describeRecoveryError(err: unknown): ErrorState {
 }
 
 export function RecoveryPage() {
+  const [params] = useSearchParams();
   const [error, setError] = useState<ErrorState | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const nextSafe = safeReturnPath(params.get('next'));
+  const nextQuery = nextSafe ? `?next=${encodeURIComponent(nextSafe)}` : '';
+
+  const meQ = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => api.auth.me(),
+    retry: false,
+  });
+
+  const signedInOwner = meQ.isSuccess && isAuthMe(meQ.data) ? meQ.data : null;
+  const setupNeeded = meQ.isSuccess && !signedInOwner && !isSetupCompleted(meQ.data);
 
   const {
     register,
@@ -79,8 +93,8 @@ export function RecoveryPage() {
     },
     onSuccess: () => {
       setError(null);
-      setStatus('Recovery accepted — session restored');
-      window.location.assign(resolveUserAppURL());
+      setStatus('Recovery accepted — register a new passkey in Security');
+      window.location.assign(resolveUserAppURL(`${APP_ROUTES.security}?rebind=1`));
     },
     onError: (err) => {
       setStatus(null);
@@ -95,7 +109,40 @@ export function RecoveryPage() {
       derivedState="active"
       hideSwitcher
     >
-      <section className="w-full rounded-geo border border-border bg-surface p-5 shadow-panel sm:p-6">
+      <section className="w-full space-y-4 rounded-geo border border-border bg-surface p-5 shadow-panel sm:p-6">
+        {signedInOwner ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-geo border border-success/40 bg-success/10 px-4 py-3 text-sm"
+          >
+            <p className="text-text">
+              Currently signed in as{' '}
+              <span className="font-semibold">{signedInOwner.display_name}</span>. Consuming a
+              recovery code will revoke existing passkeys and sessions.
+            </p>
+            <Button asChild variant="secondary" className="min-h-11">
+              <a href={resolveUserAppURL(APP_ROUTES.security)}>Open Security settings</a>
+            </Button>
+          </div>
+        ) : null}
+
+        {setupNeeded ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-geo border border-border bg-bg/60 px-4 py-3 text-sm"
+          >
+            <p className="text-text">Owner bootstrap has not been completed yet.</p>
+            <Link
+              className="inline-flex min-h-11 items-center font-medium text-accent underline-offset-2 hover:underline"
+              to={`${PUBLIC_ROUTES.setup}${nextQuery}`}
+            >
+              First-time setup
+            </Link>
+          </div>
+        ) : null}
+
         <form
           className="max-w-xl space-y-4"
           onSubmit={handleSubmit((values) => {
@@ -179,7 +226,7 @@ export function RecoveryPage() {
             Back to{' '}
             <Link
               className="inline-flex min-h-11 items-center text-accent underline-offset-2 hover:underline"
-              to={PUBLIC_ROUTES.login}
+              to={`${PUBLIC_ROUTES.login}${nextQuery}`}
             >
               passkey sign-in
             </Link>

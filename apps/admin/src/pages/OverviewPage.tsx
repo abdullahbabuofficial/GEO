@@ -6,11 +6,14 @@ import {
   isAuthBarrierError,
   isOfflineError,
   isServiceUnavailable,
+  isStepUpRequired,
+  isUnauthorizedError,
 } from '@geo/api-client';
 import { ADMIN_ROUTES } from '@geo/config';
 import { Button } from '@geo/ui';
 import { EvidenceModeBadge } from '../components/EvidenceModeBadge';
 import { formatRelativeMinutes, formatTimestamp } from '../lib/adminFormat';
+import { summarizeServiceHealth } from '../lib/healthSummary';
 import { AdminDemoPage } from './AdminDemoPage';
 
 function statusTextClass(status?: string): string {
@@ -78,6 +81,8 @@ export function OverviewPage() {
   });
 
   const errors = [healthQ.error, carriersQ.error, devicesQ.error, auditQ.error];
+  const stepUpRequired = errors.some((err) => isStepUpRequired(err));
+  const unauthorized = !stepUpRequired && errors.some((err) => isUnauthorizedError(err));
   const authBarrier = errors.some((err) => isAuthBarrierError(err));
   const serviceUnavailable = errors.some((err) => isServiceUnavailable(err));
   const offline = errors.some((err) => isOfflineError(err));
@@ -99,25 +104,31 @@ export function OverviewPage() {
   };
 
   const components = healthQ.data?.components ?? [];
-  const okCount = components.filter((c) => c.status === 'ok').length;
+  const healthSummary = healthQ.data
+    ? summarizeServiceHealth(healthQ.data.status, components)
+    : null;
   const activeDevices = devicesQ.data?.devices.filter((d) => d.status === 'active').length ?? 0;
   const checkedRelative = formatRelativeMinutes(healthQ.data?.checked_at);
 
-  const errorTitle = authBarrier
-    ? 'Verification required'
-    : serviceUnavailable
-      ? 'Service unavailable'
-      : offline
-        ? 'You are offline'
-        : undefined;
+  const errorTitle = unauthorized
+    ? 'Session expired'
+    : authBarrier
+      ? 'Verification required'
+      : serviceUnavailable
+        ? 'Service unavailable'
+        : offline
+          ? 'You are offline'
+          : undefined;
 
-  const errorDescription = authBarrier
-    ? 'Admin views require an authenticated owner session with a fresh hardware passkey verification.'
-    : serviceUnavailable
-      ? 'Service unavailable. Try again shortly.'
-      : offline
-        ? 'You appear to be offline. Reconnect to the network and try again.'
-        : 'Could not load control-plane status. Try again shortly.';
+  const errorDescription = unauthorized
+    ? 'Your sign-in session expired or is missing. Sign in with your passkey to continue.'
+    : authBarrier
+      ? 'Admin views require an authenticated owner session with a fresh hardware passkey verification.'
+      : serviceUnavailable
+        ? 'Service unavailable. Try again shortly.'
+        : offline
+          ? 'You appear to be offline. Reconnect to the network and try again.'
+          : 'Could not load control-plane status. Try again shortly.';
 
   return (
     <AdminDemoPage
@@ -148,14 +159,14 @@ export function OverviewPage() {
           <div>
             <p className="text-xs font-medium text-text-muted">System health</p>
             <p
-              className={`geo-mono mt-2 break-words text-2xl font-semibold tabular-nums ${statusTextClass(healthQ.data?.status)}`}
+              className={`geo-mono mt-2 break-words text-2xl font-semibold tabular-nums ${statusTextClass(healthSummary?.status)}`}
             >
-              {healthQ.data?.status ?? '—'}
+              {healthSummary?.status ?? '—'}
             </p>
           </div>
           <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs">
             <span className="tabular-nums text-text-muted">
-              {components.length > 0 ? `${okCount}/${components.length} probes ok` : 'No probes yet'}
+              {healthSummary?.detail ?? 'No probes yet'}
             </span>
             <span className="shrink-0 font-medium text-accent">
               Inspect <span aria-hidden="true">→</span>
@@ -246,7 +257,9 @@ export function OverviewPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold text-text">Live service probes</h2>
               <span className="geo-mono text-xs tabular-nums text-text-muted">
-                {okCount}/{components.length} ok
+                {healthSummary
+                  ? `${healthSummary.okCount}/${healthSummary.total} ok`
+                  : `${components.length} probes`}
               </span>
             </div>
             <Link

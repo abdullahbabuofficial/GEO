@@ -404,7 +404,14 @@ func resolveOwnerSession(ctx context.Context, r *http.Request, store auth.Store)
 		return nil, auth.ErrUnauthorized
 	}
 	sess, err := store.GetSessionByTokenHash(ctx, auth.HashToken(raw))
-	if err != nil || sess == nil {
+	if err != nil {
+		// A missing session stays unauthorized. A database outage must not.
+		if errors.Is(auth.AsUnavailable(err), auth.ErrDBUnavailable) {
+			return nil, auth.ErrDBUnavailable
+		}
+		return nil, auth.ErrUnauthorized
+	}
+	if sess == nil {
 		return nil, auth.ErrUnauthorized
 	}
 	if sess.RevokedAt != nil {

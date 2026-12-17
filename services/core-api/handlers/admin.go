@@ -114,7 +114,29 @@ func (a *API) AdminAudit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	events, verified, err := a.Store.ListAuditEvents(r.Context(), sess.OwnerID, 100)
+	limit := parseClampedLimit(r.URL.Query().Get("limit"), 50, 200)
+	var beforeID int64
+	if rawCursor := strings.TrimSpace(r.URL.Query().Get("cursor")); rawCursor != "" {
+		parsed, parseErr := strconv.ParseInt(rawCursor, 10, 64)
+		if parseErr != nil || parsed <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]any{"code": "validation_error", "message": "invalid cursor"},
+			})
+			return
+		}
+		beforeID = parsed
+	}
+
+	var (
+		events     []auth.AuditEvent
+		nextCursor int64
+		verified   bool
+	)
+	if pager, ok := a.Store.(auth.AuditPager); ok {
+		events, nextCursor, verified, err = pager.ListAuditEventsPage(r.Context(), sess.OwnerID, limit, beforeID)
+	} else {
+		events, verified, err = a.Store.ListAuditEvents(r.Context(), sess.OwnerID, limit)
+	}
 	if err != nil {
 		writeError(w, err)
 		return
@@ -122,19 +144,16 @@ func (a *API) AdminAudit(w http.ResponseWriter, r *http.Request) {
 	if events == nil {
 		events = []auth.AuditEvent{}
 	}
-	chainStatus := "empty"
-	if len(events) > 0 {
-		if verified {
-			chainStatus = "verified"
-		} else {
-			chainStatus = "integrity_failed"
-		}
-	}
+	chainStatus := auth.ChainStatus(events, verified)
 	a.auditAdminAccess(r)
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"events":       events,
 		"chain_status": chainStatus,
-	})
+	}
+	if nextCursor > 0 {
+		out["next_cursor"] = strconv.FormatInt(nextCursor, 10)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // AdminConfig returns non-secret runtime config with honest field encryption reporting.

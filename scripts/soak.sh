@@ -129,27 +129,77 @@ curl -fsS -H "Content-Type: application/json" \
   "$SIM_URL/simulate/device-location" >"$TMP_DIR/sim.json"
 echo "OK   simulator path"
 
-echo "==> Redis live key TTL expiry (authenticated)"
-if [[ "$(redis_cli PING | tr -d '[:space:]')" != "PONG" ]]; then
-  echo "FAIL: authenticated Redis PING failed" >&2
+echo "==> WebAuthn bootstrap or login, consent, enroll"
+SOAK_STATE_FILE="${SOAK_STATE_FILE:-$ROOT/.soak/state.json}"
+export SOAK_STATE_FILE
+ATTEST="$TMP_DIR/soakattest"
+go build -o "$ATTEST" ./scripts/soakattest
+"$ATTEST" session
+"$ATTEST" geofence
+
+echo "==> ingest live point"
+# Same default as infrastructure/docker/docker-compose.soak.yml. This is the
+# ingest container's TTL, not LIVE_LOCATION_TTL_SECONDS from .env (usually 90).
+SOAK_LIVE_TTL_SECONDS="${SOAK_LIVE_TTL_SECONDS:-15}"
+if (( SOAK_LIVE_TTL_SECONDS < 1 || SOAK_LIVE_TTL_SECONDS > 90 )); then
+  echo "FAIL: SOAK_LIVE_TTL_SECONDS=$SOAK_LIVE_TTL_SECONDS must be 1..90" >&2
   exit 1
 fi
-TTL_SEC="${SOAK_REDIS_TTL_SECONDS:-3}"
+ACK="$("$ATTEST" ingest)"
+echo "$ACK"
+# Confirm the ack before touching device_id. A handshake failure has no
+# device_id; reporting that explicitly avoids a KeyError. TTL is still the
+# next Redis call, and it uses the soak cap rather than the .env 90s default.
+DEVICE_ID="$(python3 -c '
+import json, sys
+ack = json.loads(sys.argv[1])
+if ack.get("ok") is not True or ack.get("mode") != "volatile":
+    raise SystemExit("FAIL: expected ingest ack ok=true mode=volatile, got %s" % ack)
+device_id = ack.get("device_id")
+if not device_id:
+    raise SystemExit("FAIL: ingest ack missing device_id: %s" % ack)
+print(device_id)
+' "$ACK")"
 KEY="live:device:${DEVICE_ID}"
-redis_cli SET "$KEY" "{\"device_id\":\"$DEVICE_ID\",\"lat\":37.77,\"lon\":-122.42,\"updated_at\":\"soak\"}" EX "$TTL_SEC" >/dev/null
-EXISTS_BEFORE="$(redis_cli EXISTS "$KEY" | tr -d '[:space:]')"
-TTL_BEFORE="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
-echo "redis $KEY exists=$EXISTS_BEFORE ttl=$TTL_BEFORE"
-if [[ "$EXISTS_BEFORE" != "1" ]]; then
-  echo "FAIL: expected redis key after SET" >&2
+TTL_NOW="$(redis_cli TTL "$KEY" | tr -d '[:space:]')"
+echo "redis $KEY ttl=$TTL_NOW soak_cap=$SOAK_LIVE_TTL_SECONDS"
+python3 -c '
+import json, sys
+ack = json.loads(sys.argv[1])
+ttl = int(sys.argv[2])
+cap = int(sys.argv[3])
+if ack.get("ok") is not True or ack.get("mode") != "volatile":
+    raise SystemExit("FAIL: expected ingest ack ok=true mode=volatile, got %s" % ack)
+print("OK   ingest ack ok=true mode=volatile")
+if ttl <= 0:
+    raise SystemExit("FAIL: live key missing or expired before TTL read (ttl=%s); raise SOAK_LIVE_TTL_SECONDS before make soak" % ttl)
+if ttl > cap or ttl > 90:
+    raise SystemExit("FAIL: live TTL %s exceeds soak cap %s or 90s (a .env 90s write must not pass)" % (ttl, cap))
+print("OK   live TTL %s is > 0 and <= soak cap %s and <= 90" % (ttl, cap))
+' "$ACK" "$TTL_NOW" "$SOAK_LIVE_TTL_SECONDS"
+
+echo "==> camara-bridge simulated evidence label"
+ADMIN_TOKEN="${GEO_ADMIN_TOKEN:-soak-admin-token}"
+if [[ -z "$ADMIN_TOKEN" ]]; then
+  echo "FAIL: GEO_ADMIN_TOKEN is empty" >&2
   exit 1
 fi
-sleep $((TTL_SEC + 2))
-EXISTS_AFTER="$(redis_cli EXISTS "$KEY" | tr -d '[:space:]')"
-echo "redis $KEY exists_after=$EXISTS_AFTER"
-if [[ "$EXISTS_AFTER" != "0" ]]; then
-  echo "FAIL: expected redis key to expire" >&2
+admin_code="$(curl -sS -o "$TMP_DIR/admin-status.json" -w '%{http_code}' \
+  -H "X-Geo-Admin-Token: $ADMIN_TOKEN" \
+  "$BRIDGE_URL/admin/status")"
+if [[ "$admin_code" != "200" ]]; then
+  echo "FAIL: expected 200 from $BRIDGE_URL/admin/status, got HTTP $admin_code" >&2
+  cat "$TMP_DIR/admin-status.json" >&2 || true
   exit 1
 fi
+python3 - "$TMP_DIR/admin-status.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+label = data.get("evidenceLabel")
+if label != "simulated":
+    raise SystemExit(f"FAIL: evidenceLabel={label!r}, expected 'simulated'")
+print("OK   evidenceLabel=simulated")
+PY
 
 echo "==> soak OK"

@@ -81,6 +81,12 @@ type Ceremony struct {
 	SessionData []byte
 	ExpiresAt   time.Time
 	StepUp      bool
+	// ClientIP is the trusted client address that created the ceremony.
+	// Empty skips the per-IP rate limit (in-process tests).
+	ClientIP string
+	// Authenticated is set for step-up and registration started with a session.
+	// Those ceremonies use a separate budget from anonymous login and bootstrap.
+	Authenticated bool
 }
 
 // DeviceStatus values for enrolled devices.

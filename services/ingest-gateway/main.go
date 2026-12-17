@@ -59,14 +59,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	var rdb *redis.Client
-	if redisURL := strings.TrimSpace(os.Getenv("REDIS_URL")); redisURL != "" {
-		opt, err := redis.ParseURL(redisURL)
-		if err != nil {
-			logger.Error("invalid REDIS_URL", "error", err)
-			os.Exit(1)
-		}
-		rdb = redis.NewClient(opt)
+	rdb, err := openLiveRedis(os.Getenv("REDIS_URL"), isProduction())
+	if err != nil {
+		logger.Error("redis configuration refused", "error", err)
+		os.Exit(1)
+	}
+	if rdb != nil {
 		if err := rdb.Ping(initCtx).Err(); err != nil {
 			logger.Error("failed to connect to Redis", "error", err)
 			if isProduction() {
@@ -75,7 +73,7 @@ func main() {
 		}
 		defer func() { _ = rdb.Close() }()
 	} else {
-		logger.Warn("REDIS_URL unset — using in-memory live store")
+		logger.Warn("REDIS_URL unset — using in-memory live store (development only)")
 	}
 
 	deviceSecrets := parseKV(os.Getenv("INGEST_DEVICE_SECRETS"))
@@ -180,6 +178,22 @@ func envBool(key string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+// openLiveRedis returns a client when REDIS_URL is set. An empty URL is a
+// development-only in-memory live map. Production must fail closed instead.
+func openLiveRedis(redisURL string, production bool) (*redis.Client, error) {
+	if strings.TrimSpace(redisURL) == "" {
+		if production {
+			return nil, errors.New("REDIS_URL is required in production")
+		}
+		return nil, nil
+	}
+	opt, err := redis.ParseURL(strings.TrimSpace(redisURL))
+	if err != nil {
+		return nil, err
+	}
+	return redis.NewClient(opt), nil
 }
 
 func isProduction() bool {

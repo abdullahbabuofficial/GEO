@@ -164,6 +164,7 @@ test.describe("UXP-06 light contrast", () => {
     const outline = await expectVisibleOutline(passkey);
     expect(outline).toBe(LIGHT_TEXT["--accent"]);
 
+    await page.locator("h1").click();
     await passkey.click({ noWaitAfter: true });
     await expect
       .poll(() =>

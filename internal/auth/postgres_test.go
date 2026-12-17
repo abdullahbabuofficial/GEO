@@ -1,13 +1,16 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/abdullahbabuofficial/GEO/internal/auth"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,11 +50,26 @@ func TestOpenStoreFailsClosedOnInvalidOrUnreachableDatabaseURL(t *testing.T) {
 	}
 }
 
+func resetTestOwners(t *testing.T) {
+	t.Helper()
+	admin := os.Getenv("GEO_TEST_ADMIN_URL")
+	if admin == "" {
+		t.Skip("GEO_TEST_ADMIN_URL is required to reset the single owner before Postgres auth tests")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, admin)
+	require.NoError(t, err)
+	defer conn.Close(ctx)
+	_, err = conn.Exec(ctx, `TRUNCATE owners CASCADE`)
+	require.NoError(t, err)
+}
+
 func TestPostgresStoreIntegration(t *testing.T) {
 	dsn := os.Getenv("GEO_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("GEO_TEST_DATABASE_URL not set; skipping PostgresStore integration test")
 	}
+	resetTestOwners(t)
 	t.Setenv("DATABASE_URL", dsn)
 
 	ctx := context.Background()
@@ -183,4 +201,54 @@ func TestStepUpClearMemoryStore(t *testing.T) {
 	require.False(t, auth.HasStepUp(cleared))
 	require.Nil(t, cleared.StepUpExpiresAt)
 	require.Nil(t, cleared.RevokedAt)
+}
+
+func TestDuplicateCredentialDoesNotOverwritePostgres(t *testing.T) {
+	dsn := os.Getenv("GEO_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("GEO_TEST_DATABASE_URL not set")
+	}
+	resetTestOwners(t)
+	t.Setenv("DATABASE_URL", dsn)
+	ctx := context.Background()
+	store, pool, err := auth.OpenStore(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, pool)
+	defer pool.Close()
+
+	svc := newTestService(t, store)
+	boot := bootstrapWithAuthenticator(t, svc, auth.NewTestAuthenticator(t, "localhost", "http://localhost:5173"))
+	creds, err := store.ListCredentials(ctx, boot.OwnerID)
+	require.NoError(t, err)
+	require.NotEmpty(t, creds)
+	original := creds[0]
+
+	dup := original
+	dup.ID = uuid.NewString()
+	dup.PublicKey = []byte("attacker-public-key")
+	dup.SignCount = 0
+	err = store.SaveCredential(ctx, dup)
+	require.ErrorIs(t, err, auth.ErrConflict)
+	require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+
+	got, err := store.GetCredentialByCredentialID(ctx, original.CredentialID)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(got.PublicKey, original.PublicKey), "public key was overwritten")
+	require.Equal(t, original.SignCount, got.SignCount)
+}
+
+func TestResolveSessionClosedPoolIsUnavailable(t *testing.T) {
+	dsn := os.Getenv("GEO_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("GEO_TEST_DATABASE_URL not set")
+	}
+	t.Setenv("DATABASE_URL", dsn)
+	ctx := context.Background()
+	store, pool, err := auth.OpenStore(ctx)
+	require.NoError(t, err)
+	pool.Close()
+	svc := &auth.Service{Store: store}
+	_, err = svc.ResolveSession(ctx, "not-a-session")
+	require.ErrorIs(t, err, auth.ErrDBUnavailable)
+	require.False(t, errors.Is(err, auth.ErrUnauthorized))
 }

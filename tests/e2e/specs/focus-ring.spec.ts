@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { ownerStatePath } from "../helpers/owner-session";
 
 const USER_BASE = process.env.GEO_USER_URL ?? "http://127.0.0.1:5174";
 const PUBLIC_BASE = process.env.GEO_PUBLIC_URL ?? "http://127.0.0.1:5173";
@@ -93,6 +94,10 @@ async function installSessionFixture(page: Page) {
 }
 
 test.describe("UXP-05 focus rings", () => {
+  test.use({
+    storageState: process.env.GEO_E2E_LIVE ? ownerStatePath : { cookies: [], origins: [] },
+  });
+
   test.beforeEach(async ({ page }) => {
     const width = page.viewportSize()?.width ?? 0;
     test.skip(!FOCUS_WIDTHS.includes(width), "UXP-05 runs at 360, 768, and 1280");
@@ -121,6 +126,7 @@ test.describe("UXP-05 focus rings", () => {
 
     await expectNoSevereAxe(page);
 
+    await page.locator("h1").click();
     await passkey.click({ noWaitAfter: true });
     await expect
       .poll(() =>

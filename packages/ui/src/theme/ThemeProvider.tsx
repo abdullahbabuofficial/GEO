@@ -32,6 +32,10 @@ function applyTheme(resolved: ResolvedTheme) {
   root.dataset.theme = resolved;
   root.classList.toggle('dark', resolved === 'dark');
   root.classList.toggle('light', resolved === 'light');
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', resolved === 'light' ? '#F1F5F9' : '#080D18');
+  }
 }
 
 export type ThemeProviderProps = {
@@ -47,8 +51,12 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return defaultTheme;
-    const stored = window.localStorage.getItem(storageKey) as ThemeMode | null;
-    return stored ?? defaultTheme;
+    try {
+      const stored = window.localStorage.getItem(storageKey) as ThemeMode | null;
+      return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : defaultTheme;
+    } catch {
+      return defaultTheme;
+    }
   });
 
   const [system, setSystem] = useState<ResolvedTheme>(getSystemTheme);
@@ -78,7 +86,11 @@ export function ThemeProvider({
   const setTheme = useCallback(
     (mode: ThemeMode) => {
       setThemeState(mode);
-      window.localStorage.setItem(storageKey, mode);
+      try {
+        window.localStorage.setItem(storageKey, mode);
+      } catch {
+        // Storage may be unavailable in restricted/private browser contexts.
+      }
     },
     [storageKey],
   );

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -9,6 +10,7 @@ import {
   serializeAttestation,
   type AuthSession,
 } from '@geo/api-client';
+import { resolveAdminURL } from '@geo/config';
 import {
   Button,
   Dialog,
@@ -34,6 +36,9 @@ function describePasskeyError(err: unknown): string {
     if (err.name === 'InvalidStateError') {
       return 'This authenticator is already registered for your account.';
     }
+    if (err.name === 'SecurityError') {
+      return 'Origin or relying party check failed. Access GEO Sentinel over HTTPS (such as Tailscale HTTPS or https://localhost:8443).';
+    }
     return err.message || 'Authenticator could not create a passkey.';
   }
   return err instanceof Error ? err.message : 'Passkey registration failed.';
@@ -50,6 +55,7 @@ function formatDateTime(iso: string): string {
 }
 
 export function SecurityPage() {
+  const [params] = useSearchParams();
   const toast = useToast();
   const qc = useQueryClient();
   const [friendlyName, setFriendlyName] = useState('');
@@ -58,6 +64,7 @@ export function SecurityPage() {
   const [pendingRevoke, setPendingRevoke] = useState<AuthSession | null>(null);
   const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const rebindRequired = params.get('rebind') === '1';
 
   const credsQ = useQuery({
     queryKey: ['auth', 'credentials'],
@@ -202,6 +209,37 @@ export function SecurityPage() {
       emptyDescription="Register a passkey to secure this owner account."
     >
       <section className="space-y-3 rounded-geo border border-border bg-surface p-4">
+        {rebindRequired && credsQ.isSuccess ? (
+          credentials.length === 0 ? (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-geo border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+            >
+              <p className="font-medium text-warning">Re-bind a new passkey now</p>
+              <p className="mt-1 text-text">
+                Account recovery revoked your previous passkeys. Register a new passkey below to
+                keep signing in and unlock admin actions.
+              </p>
+            </div>
+          ) : (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-geo border border-success/40 bg-success/10 px-4 py-3 text-sm"
+            >
+              <p className="text-text">
+                New passkey bound. Sign-in and admin verification are restored.
+              </p>
+              <a
+                href={resolveAdminURL()}
+                className="inline-flex min-h-11 items-center font-medium text-accent underline-offset-2 hover:underline"
+              >
+                Admin console ↗
+              </a>
+            </div>
+          )
+        ) : null}
         <h2 className="text-sm font-semibold text-text">Passkeys</h2>
         {credentials.length === 0 ? (
           <p className="text-sm text-text-muted">No registered authenticators yet.</p>
