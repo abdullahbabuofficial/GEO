@@ -126,6 +126,7 @@ test.describe("UXP-05 focus rings", () => {
 
     await expectNoSevereAxe(page);
 
+    await page.locator("h1").click();
     await passkey.click({ noWaitAfter: true });
     await expect
       .poll(() =>

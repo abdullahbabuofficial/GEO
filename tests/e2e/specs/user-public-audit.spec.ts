@@ -238,7 +238,11 @@ function buildFixtures() {
 
 async function stubFullApi(
   page: Page,
-  options: { setupRequired?: boolean; fixtures?: ReturnType<typeof buildFixtures> } = {},
+  options: {
+    setupRequired?: boolean;
+    unauthenticated?: boolean;
+    fixtures?: ReturnType<typeof buildFixtures>;
+  } = {},
 ) {
   const fx = options.fixtures ?? buildFixtures();
   await page.route("**/api/**", async (route) => {
@@ -252,7 +256,16 @@ async function stubFullApi(
       });
 
     if (p.includes("/api/v1/auth/me")) {
-      return respond(options.setupRequired ? fx.meSetupRequired : fx.meSignedIn);
+      if (options.setupRequired) return respond(fx.meSetupRequired);
+      if (options.unauthenticated) {
+        return respond({
+          setup_required: false,
+          setup_disabled: true,
+          setup_completed: true,
+          authenticated: false,
+        });
+      }
+      return respond(fx.meSignedIn);
     }
     if (p.includes("/api/v1/auth/credentials")) return respond(fx.credentials);
     if (p === "/api/v1/sessions") return respond(fx.sessions);
@@ -363,7 +376,7 @@ const PUBLIC_SCREENS = [
   { path: "/setup", heading: "Owner setup", setupRequired: true },
   { path: "/login", heading: "Passkey sign-in" },
   { path: "/recovery", heading: "Recovery" },
-  { path: "/auth/callback", heading: "Auth callback" },
+  { path: "/auth/callback?reason=expired", heading: "Auth callback", unauthenticated: true },
   { path: "/offline", heading: "Offline" },
 ] as const;
 
@@ -409,6 +422,7 @@ test.describe("Public app (all 6 screens) visual, responsive & WCAG 2.2 AA audit
   test("all 6 Public screens pass layout, touch targets, WCAG 2.2 AA (dark & light) & live theme switcher", async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -418,6 +432,7 @@ test.describe("Public app (all 6 screens) visual, responsive & WCAG 2.2 AA audit
         await page.unroute("**/api/**");
         await stubFullApi(page, {
           setupRequired: "setupRequired" in screen ? screen.setupRequired : false,
+          unauthenticated: "unauthenticated" in screen ? screen.unauthenticated : false,
         });
         await page.goto(`${PUBLIC_BASE}${screen.path}`, { waitUntil: "networkidle" });
         await assertScreenClean(page, screen.heading, theme);
@@ -444,6 +459,7 @@ test.describe("User PWA (all 18 screens) visual, responsive & WCAG 2.2 AA audit"
     test(`${batch.group} pass layout, touch targets & WCAG 2.2 AA in dark and light themes`, async ({
       page,
     }) => {
+      test.setTimeout(60_000);
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 

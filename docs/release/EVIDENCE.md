@@ -69,4 +69,24 @@ GEO_E2E_LIVE=1 GEO_PUBLIC_URL=http://127.0.0.1:4173 GEO_USER_URL=http://127.0.0.
 ## Branches
 
 - Prior consolidated remediation & UX completion (PR #54, merged to `develop` @ `d0b99ac`): `cursor/complete-geo-sentinel-930d`
-- Live ops, RLS persistence, retention CronJob, CI hardening & full Playwright E2E branch: `cursor/complete-live-ops-e2e-930d` (base: `develop`)
+- Live ops, RLS persistence, retention CronJob, CI hardening & full Playwright E2E (PR #55, merged to `develop` @ `40ab971`): `cursor/complete-live-ops-e2e-930d`
+- Admin Console 10-screen UI/UX & WCAG 2.2 AA E2E audit (PR #57, merged to `develop` @ `670302d`): `cursor/admin-ux-e2e-audit-930d`
+- User PWA (18 screens), Public Gateway (6 screens) & Maps UI/UX & WCAG 2.2 AA E2E audit (PR #60, merged to `develop` @ `24ca890`): `cursor/user-public-ux-e2e-audit-930d`
+- Unified Security QA Gate (#56), Remote HTTPS Auth Hardening (#58), Postgres/Redis Fail-Closed Outage Drills (#59) & Live Docker Soak integration: `cursor/integrate-security-auth-drill-930d`
+
+---
+
+## 2026-12-17 Unified Security, Auth, Outage Drill, 34-Route UX & Live Docker Soak Verification (`cursor/integrate-security-auth-drill-930d`)
+
+| Check | Verified Result |
+|---|---|
+| Go 1.26.12 `-race` across all 14 Go packages + `go vet ./...` + `go vet ./scripts/retention.go` | **PASS** (0 data races, 0 vet issues) |
+| Live Docker Compose soak (`make soak` on PostGIS 16 + authenticated Redis 7 + Go 1.26.12 images) | **PASS** (`/healthz`, `/readyz`, `/metrics`, `401` recording guard, WebAuthn bootstrap + consent + device enroll + geofence via `scripts/soakattest`, live volatile ingest `ok=true mode=volatile`, Redis `ttl=14 <= 15 <= 90`, CAMARA `evidenceLabel=simulated`) |
+| Migration verification (`scripts/migrate.go verify`) & `geo_maintenance` retention (`scripts/retention.go --dry-run` + live) | **PASS** (`12 migrations verified`, `functions_verified: true`, `16ms`/`17ms`) |
+| Live non-superuser `geo_app` PostGIS RLS & pooled GUC reset (`TestRLSCrossOwnerAndPooledGUCReset`, `TestPostgresStoreIntegration`) | **PASS** (`0.09s` / `12.32s` under `-race`) |
+| Live authenticated Redis TTL, OpenAPI route coverage & Nginx redirect tests (`-tags=live_redis ./tests/integration`) | **PASS** (all 7 tests green) |
+| OpenAPI contract lint (`@redocly/cli@1 lint contracts/openapi/openapi.yaml`) | **PASS** (`0` errors) |
+| Web workspace (`pnpm install --frozen-lockfile`, typecheck, package + `@geo/admin` unit tests, all 3 app builds) | **PASS** (React Router 7, Zod 4, MapLibre 5 upgraded & clean) |
+| UXP-18 User PWA entry bundle gate (`< 204,800 B` gzip) | **PASS** (**79,187 B gzip**, `0` `maplibre` in entry, `0` `pmtiles` in `sw.js`) |
+| Full live Playwright E2E + WCAG 2.2 AA Axe matrix (12 specs, all 34 web routes, `mobile-360` + `laptop-1280` + `320px`/`768px` sweeps) | **PASS** (**186 / 186 tests**, `0` failures, `0` WCAG 2.2 AA violations; stabilized focus-ring & light-contrast specs verified `30 / 30` across 3× repeats) |
+
