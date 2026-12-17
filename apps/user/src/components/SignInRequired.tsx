@@ -21,21 +21,31 @@ export function SignInRequired({
   const setupHref = resolvePublicSetupURL();
 
   return (
-    <div className="min-h-full">
+    <div className="flex min-h-full flex-col">
       <SkipLink />
-      <main id="main-content" className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
-        <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-text">{title}</h1>
-        <p className="text-sm text-text-muted">{description}</p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Button asChild className="min-h-11">
-            <a href={loginHref}>Passkey sign-in</a>
-          </Button>
-          {setupDone ? null : (
-            <Button asChild variant="secondary" className="min-h-11">
-              <a href={setupHref}>First-time setup</a>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex flex-1 items-center justify-center p-4 sm:p-6 focus:outline-none"
+      >
+        <div className="flex w-full max-w-md flex-col gap-4 rounded-geo border border-border bg-surface p-6 shadow-panel">
+          <div>
+            <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">
+              GEO Sentinel
+            </p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-text">{title}</h1>
+          </div>
+          <p className="text-sm text-text-muted">{description}</p>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Button asChild className="min-h-11">
+              <a href={loginHref}>Passkey sign-in</a>
             </Button>
-          )}
+            {setupDone ? null : (
+              <Button asChild variant="secondary" className="min-h-11">
+                <a href={setupHref}>First-time setup</a>
+              </Button>
+            )}
+          </div>
         </div>
       </main>
     </div>

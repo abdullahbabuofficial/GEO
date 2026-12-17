@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -7,8 +7,17 @@ import {
   isServiceUnavailable,
   prepareCreationOptions,
   serializeAttestation,
+  type AuthSession,
 } from '@geo/api-client';
-import { Button, useToast } from '@geo/ui';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  useToast,
+} from '@geo/ui';
 import { DemoPage } from '../components/DemoPage';
 
 function describePasskeyError(err: unknown): string {
@@ -30,12 +39,25 @@ function describePasskeyError(err: unknown): string {
   return err instanceof Error ? err.message : 'Passkey registration failed.';
 }
 
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
+}
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
 export function SecurityPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const [friendlyName, setFriendlyName] = useState('');
   const [ceremonyStatus, setCeremonyStatus] = useState<string | null>(null);
   const [ceremonyError, setCeremonyError] = useState<string | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<AuthSession | null>(null);
+  const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const credsQ = useQuery({
     queryKey: ['auth', 'credentials'],
@@ -113,9 +135,18 @@ export function SecurityPage() {
       await api.auth.revokeSession(session.id);
       return session;
     },
+    onMutate: () => {
+      setRevokeError(null);
+    },
     onSuccess: (session) => {
+      setRevokeError(null);
+      setPendingRevoke(null);
       if (session.current) {
-        toast.push({ title: 'Signed out', description: 'This session was revoked.', tone: 'success' });
+        toast.push({
+          title: 'Signed out',
+          description: 'This session was revoked.',
+          tone: 'success',
+        });
         window.location.assign('/');
         return;
       }
@@ -123,13 +154,15 @@ export function SecurityPage() {
       toast.push({ title: 'Session revoked', tone: 'success' });
     },
     onError: (err) => {
+      const description = isServiceUnavailable(err)
+        ? 'Service unavailable. Try again shortly.'
+        : isApiClientError(err)
+          ? err.message
+          : 'Could not revoke session.';
+      setRevokeError(description);
       toast.push({
         title: 'Revoke failed',
-        description: isServiceUnavailable(err)
-          ? 'Service unavailable. Try again shortly.'
-          : isApiClientError(err)
-            ? err.message
-            : 'Could not revoke session.',
+        description,
         tone: 'critical',
       });
     },
@@ -140,6 +173,17 @@ export function SecurityPage() {
     onSuccess: () => {
       toast.push({ title: 'Signed out', tone: 'success' });
       window.location.assign('/');
+    },
+    onError: (err) => {
+      toast.push({
+        title: 'Sign out failed',
+        description: isServiceUnavailable(err)
+          ? 'Service unavailable. Try again shortly.'
+          : isApiClientError(err)
+            ? err.message
+            : 'Could not sign out of this session.',
+        tone: 'critical',
+      });
     },
   });
 
@@ -163,14 +207,21 @@ export function SecurityPage() {
           <p className="text-sm text-text-muted">No registered authenticators yet.</p>
         ) : (
           <ul className="divide-y divide-border text-sm">
-            {credentials.map((c) => (
-              <li key={c.id} className="flex justify-between gap-3 py-2">
-                <span className="text-text">{c.friendly_name || 'Passkey'}</span>
-                <span className="geo-mono text-xs text-text-muted">
-                  {new Date(c.created_at).toLocaleDateString()}
-                </span>
-              </li>
-            ))}
+            {credentials.map((c) => {
+              const displayLabel =
+                c.friendly_name || (c as { label?: string }).label || 'Passkey';
+              return (
+                <li
+                  key={c.id}
+                  className="flex min-h-11 items-center justify-between gap-3 py-2"
+                >
+                  <span className="min-w-0 truncate text-text">{displayLabel}</span>
+                  <span className="geo-mono shrink-0 tabular-nums text-xs text-text-muted">
+                    {formatDate(c.created_at)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -187,7 +238,8 @@ export function SecurityPage() {
             />
           </label>
           <Button
-            className="min-h-11"
+            size="md"
+            className="min-h-11 shrink-0 whitespace-nowrap"
             onClick={() => registerM.mutate(friendlyName)}
             disabled={registerM.isPending}
           >
@@ -218,38 +270,130 @@ export function SecurityPage() {
         ) : (
           <ul className="divide-y divide-border text-sm">
             {sessions.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 py-2">
-                <div>
+              <li
+                key={s.id}
+                className="flex min-h-11 items-center justify-between gap-3 py-2.5"
+              >
+                <div className="min-w-0">
                   <p className="text-text">
                     {s.current ? 'This browser' : 'Other session'}
                     {s.step_up_active ? ' · step-up active' : ''}
                   </p>
-                  <p className="geo-mono text-xs text-text-muted">
-                    expires {new Date(s.expires_at).toLocaleString()}
+                  <p className="geo-mono tabular-nums text-xs text-text-muted">
+                    expires {formatDateTime(s.expires_at)}
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="min-h-11"
-                  disabled={revokeM.isPending}
-                  onClick={() => revokeM.mutate({ id: s.id, current: s.current })}
-                >
-                  {s.current ? 'Sign out' : 'Revoke'}
-                </Button>
+                {s.current ? (
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-success/30 bg-success/15 px-2.5 py-1 text-xs font-medium text-success">
+                    Current
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    className="min-h-11 shrink-0 whitespace-nowrap"
+                    disabled={revokeM.isPending}
+                    onClick={(event) => {
+                      revokeTriggerRef.current = event.currentTarget;
+                      setRevokeError(null);
+                      setPendingRevoke(s);
+                    }}
+                  >
+                    Revoke
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )}
         <Button
           variant="secondary"
-          className="min-h-11"
+          size="md"
+          className="min-h-11 shrink-0 whitespace-nowrap"
           onClick={() => logoutM.mutate()}
           disabled={logoutM.isPending}
         >
-          Sign out
+          {logoutM.isPending ? 'Signing out…' : 'Sign out'}
         </Button>
       </section>
+
+      <Dialog
+        open={pendingRevoke !== null}
+        onOpenChange={(open) => {
+          if (!open && !revokeM.isPending) {
+            setRevokeError(null);
+            setPendingRevoke(null);
+          }
+        }}
+      >
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const trigger = revokeTriggerRef.current;
+            if (trigger && trigger.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Revoke session?</DialogTitle>
+            <DialogDescription>
+              This session will be signed out immediately and will need a passkey to sign in
+              again.
+            </DialogDescription>
+          </DialogHeader>
+
+          {pendingRevoke ? (
+            <div className="space-y-4">
+              <div className="rounded-geo border border-border bg-bg p-3 text-xs">
+                <p className="font-medium text-text">
+                  Other session{pendingRevoke.step_up_active ? ' · step-up active' : ''}
+                </p>
+                <p className="geo-mono mt-1 tabular-nums text-text-muted">
+                  Expires {formatDateTime(pendingRevoke.expires_at)}
+                </p>
+              </div>
+
+              {revokeError ? (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="rounded-geo border border-critical/40 bg-critical/10 px-3 py-2 text-xs text-critical"
+                >
+                  {revokeError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  className="min-h-11 shrink-0 whitespace-nowrap"
+                  disabled={revokeM.isPending}
+                  onClick={() => {
+                    setRevokeError(null);
+                    setPendingRevoke(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="md"
+                  className="min-h-11 shrink-0 whitespace-nowrap"
+                  disabled={revokeM.isPending}
+                  onClick={() =>
+                    revokeM.mutate({ id: pendingRevoke.id, current: pendingRevoke.current })
+                  }
+                >
+                  {revokeM.isPending ? 'Revoking…' : 'Confirm revoke'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </DemoPage>
   );
 }
+

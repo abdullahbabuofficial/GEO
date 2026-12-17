@@ -13,6 +13,7 @@ import { useViewState } from '../hooks/useViewState';
 export type DemoPageProps = {
   title: string;
   description?: string;
+  headerActions?: ReactNode;
   children: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -31,6 +32,7 @@ export type DemoPageProps = {
 export function DemoPage({
   title,
   description,
+  headerActions,
   children,
   emptyTitle,
   emptyDescription,
@@ -53,15 +55,25 @@ export function DemoPage({
   const reduce = reducedMotion || Boolean(systemReduced);
 
   return (
-    <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 pb-24 lg:pb-6">
+    <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 pb-6 sm:p-6">
       <motion.header
         initial={reduce ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
+        className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4"
       >
-        <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">GEO Sentinel</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-text">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-text-muted">{description}</p> : null}
+        <div className="min-w-0">
+          <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">
+            GEO Sentinel
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-text">{title}</h1>
+          {description ? <p className="mt-1 text-sm text-text-muted">{description}</p> : null}
+        </div>
+        {headerActions ? (
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
+            {headerActions}
+          </div>
+        ) : null}
       </motion.header>
 
       {state === 'empty' && emptyContent ? (

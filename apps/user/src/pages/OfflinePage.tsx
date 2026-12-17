@@ -51,11 +51,12 @@ export function OfflinePage({ onRetry, standalone = false }: OfflinePageProps) {
 
   if (standalone) {
     return (
-      <div className="min-h-full">
+      <div className="flex min-h-full flex-col">
         <SkipLink />
         <main
           id="main-content"
-          className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6"
+          tabIndex={-1}
+          className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-4 sm:p-6 focus:outline-none"
         >
           <header>
             <p className="geo-mono text-[11px] uppercase tracking-[0.2em] text-accent-2">
