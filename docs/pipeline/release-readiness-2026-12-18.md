@@ -342,3 +342,180 @@ What must be true before GO:
 3. The release PR targets `main`, resolves `services/camara-bridge/config.go` and `services/core-api/handlers/consents.go` by keeping `develop` (`DatabaseURL`, `consentDTO`), and leaves `aquasecurity/trivy-action@0.35.0` in place together with `develop`'s CI and auth code.
 
 Until items 1 and 2 exist as logs from that host, this gate does not call the soak closed.
+
+---
+
+## Addendum A — Live Docker verification
+
+Signed: **GEO Backend Engineer**
+Addendum written: `2026-12-18T04:31:12Z` / `2026-12-18T10:31:12+06:00`
+Tested SHA: `762eb6bd3e87bce17d59492cb12a098c797b9347` (detached checkout of `origin/develop`)
+Note branch at the start of this run: `cursor/release-readiness-2026-12-18-ac1b` @ `3a30ad68e93f82892d6987d3817dbfcec68bf364`
+
+`git fetch origin` confirmed `origin/develop` is `762eb6bd3e87bce17d59492cb12a098c797b9347` and `origin/cursor/release-readiness-2026-12-18-ac1b` is `3a30ad68e93f82892d6987d3817dbfcec68bf364`. `git diff --name-status 762eb6bd3e87bce17d59492cb12a098c797b9347 origin/cursor/release-readiness-2026-12-18-ac1b` listed only `A docs/pipeline/release-readiness-2026-12-18.md`. The live checks ran on the detached SHA. This addendum was appended after switching back to `cursor/release-readiness-2026-12-18-ac1b`. No merge was made. `main` and `develop` were not updated. Section 7 above remains the QA verdict.
+
+### Environment
+
+| Item | Observed |
+|---|---|
+| Host | Ubuntu 24.04.5, kernel `6.12.120+` |
+| Go used by `make migrate` and `scripts/soakattest` | `go1.26.12 linux/amd64` |
+| Docker client / server | `29.1.3` (`docker.io 29.1.3-0ubuntu3~24.04.2`) |
+| Compose | `2.40.3+ds1-0ubuntu1~24.04.1` |
+| systemd | `offline`. `containerd` and `dockerd` were started directly |
+| `docker info` | Server `29.1.3`, storage driver `overlayfs`, Firewall Backend `iptables` |
+
+Docker was absent at the start of this run (`docker: command not found`). `docker.io`, `docker-compose-v2`, and `iptables` were installed from Ubuntu 24.04 packages.
+
+`iptables-legacy -S` showed `-P FORWARD DROP`, with `DOCKER-FORWARD` accepting `docker0`. The `iptables` alternative pointed at `iptables-nft`. That is the bridge-drop case in `infrastructure/docker/README.md`. Before `dockerd` listened, the alternatives were switched and the daemon was started as:
+
+```
+update-alternatives --set iptables /usr/sbin/iptables-legacy
+update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+dockerd --iptables=true --ip6tables=false --firewall-backend=iptables
+```
+
+`iptables --version` then reported `iptables v1.8.10 (legacy)`. A user-defined network (`geo-fw-test`) carried a TCP connection between two `busybox:1.36` containers: `wget` to a non-HTTP listener returned `Connection reset by peer`, which means the dial reached the peer.
+
+The compose project was `geo-sentinel` (`infrastructure/docker/docker-compose.yml` plus `docker-compose.soak.yml`). After the drills, `docker compose down -v --remove-orphans` removed all six containers, volume `geo-sentinel_geo_pgdata`, and network `geo-sentinel_default`. `docker ps -a --filter name=geo-sentinel` was empty.
+
+### Check 1 — `make soak`
+
+Window: `2026-12-18T04:27:04Z` (`2026-12-18T10:27:04+06:00`) through `2026-12-18T04:28:30Z` (`2026-12-18T10:28:30+06:00`).
+
+`make soak` exit code: **0** (`SOAK_EXIT=0`).
+
+`docker compose ps` immediately after the soak, before either drill:
+
+| Container | Image | Status |
+|---|---|---|
+| `geo-sentinel-core-api-1` | `geo-sentinel-core-api` | Up (healthy), `127.0.0.1:8080->8080/tcp` |
+| `geo-sentinel-ingest-gateway-1` | `geo-sentinel-ingest-gateway` | Up (healthy), `127.0.0.1:8081->8081/tcp` |
+| `geo-sentinel-camara-bridge-1` | `geo-sentinel-camara-bridge` | Up (healthy), `127.0.0.1:8082->8082/tcp` |
+| `geo-sentinel-camara-simulator-1` | `geo-sentinel-camara-simulator` | Up (healthy), `127.0.0.1:8090->8090/tcp` |
+| `geo-sentinel-postgres-1` | `postgis/postgis:16-3.4` | Up (healthy), `127.0.0.1:5432->5432/tcp` |
+| `geo-sentinel-redis-1` | `redis:7.4-alpine` | Up (healthy), `127.0.0.1:6379->6379/tcp` |
+
+`scripts/soak.sh` prints `OK` only after HTTP 200. It printed `OK` for `/healthz` on core, ingest, bridge, and the simulator; `/readyz` and `/metrics` on core, ingest, and bridge. A direct curl in that same window returned:
+
+| URL | HTTP | Body |
+|---|---|---|
+| `http://127.0.0.1:8080/healthz` | 200 | `{"status":"ok"}` |
+| `http://127.0.0.1:8080/readyz` | 200 | `{"status":"ready"}` |
+| `http://127.0.0.1:8081/healthz` | 200 | `{"ok":true,"service":"ingest-gateway"}` |
+| `http://127.0.0.1:8081/readyz` | 200 | `{"ok":true,"service":"ingest-gateway"}` |
+| `http://127.0.0.1:8082/healthz` | 200 | `{"mode":"simulator","status":"ok"}` |
+| `http://127.0.0.1:8082/readyz` | 200 | `{"mode":"simulator","status":"ready"}` |
+| `http://127.0.0.1:8090/healthz` | 200 | `{"mode":"simulated","status":"ok"}` |
+
+Further soak lines:
+
+- `GET /api/v1/auth/me` HTTP 200, `setup_required=True`, `authenticated=False` before bootstrap.
+- Unauthenticated `POST /v1/devices/soak-device/recording/start` HTTP 401.
+- Simulator path: `OK`.
+- WebAuthn bootstrap: `bootstrapped 702b83a5-b07c-45f7-a946-f8812deb5f31`, `enrolled e8ecb044-b450-42f6-8035-69093c300724`, `SESSION_OK`.
+- Geofence: `geofence_created 296f2ebb-7a9a-450c-af74-5342c6d702bb`, `GEOFENCE_OK`. `soakattest geofence` prints `GEOFENCE_OK` after the create response and a following read whose `id` matches.
+- Ingest ack:
+
+```
+{"type":"telemetry.ack","kind":"live","device_id":"e8ecb044-b450-42f6-8035-69093c300724","seq":1797568110082739360,"server_time":"2026-12-18T04:28:30Z","ok":true,"mode":"volatile","message":"accepted"}
+```
+
+- `SOAK_LIVE_TTL_SECONDS` cap: **15**. The ingest container's `LIVE_LOCATION_TTL_SECONDS` was `15`. Soak printed `redis live:device:e8ecb044-b450-42f6-8035-69093c300724 ttl=15 soak_cap=15` and `OK live TTL 15 is > 0 and <= soak cap 15 and <= 90`.
+- `evidenceLabel=simulated` (`GET /admin/status` HTTP 200; soak.sh exits unless that field is `simulated`).
+
+### Check 2 — Postgres outage and recovery
+
+Postgres was stopped with `docker compose stop -t 8 postgres` at `2026-12-18T04:29:41.714Z` (`2026-12-18T10:29:41.714+06:00`). The stop command returned in **197 ms**. Container status was `exited`, exit code 0, `RestartCount` 0. Compose showed `Exited (0)`. Core, ingest, bridge, simulator, and Redis stayed `Up (healthy)` with `RestartCount` 0.
+
+Requests while Postgres was stopped. The timed pass and an immediate second stop (used only to read raw bytes) returned the same status codes. Bodies below are the raw bytes from that second read. Where the timed log and the raw read differ, the difference is a trailing newline the timed logger stripped.
+
+| Request | HTTP | Content-Type | Raw body |
+|---|---|---|---|
+| `GET /api/v1/geofences/296f2ebb-7a9a-450c-af74-5342c6d702bb` with `geo_session` | 503 | `application/json` | `{"error":{"code":"service_unavailable","message":"database_unavailable"}}` |
+| `GET /api/v1/geofences` with no cookie | 401 | `application/json` | `{"error":"unauthorized"}` |
+| `GET /ws/v1/telemetry` with enrolled device HMAC headers | 503 | `application/json` | `{"ok":false,"error":"database_unavailable"}` |
+| `POST /v1/devices/e8ecb044-b450-42f6-8035-69093c300724/recording/start` with `geo_session` and `{"trip_id":"trip-1"}` | 503 | `text/plain; charset=utf-8` | `database_unavailable\n` |
+| `POST /api/v1/auth/login/verify` body `{"step_up":true}` with `geo_session` and `X-CSRF-Token` | 503 | `application/json` | `{"error":{"code":"service_unavailable","message":"database_unavailable"}}\n` |
+| `POST /api/v1/auth/login/verify` body `{"step_up":true}` with no cookie | 401 | `application/json` | `{"error":{"code":"unauthorized","message":"unauthorized"}}\n` |
+| `GET /ws/v1/live` with `geo_session` | 503 | `application/json` | `{"ok":false,"error":"database_unavailable"}` |
+| `GET /ws/v1/live` with no cookie | 401 | `text/plain; charset=utf-8` | `unauthorized\n` |
+| `GET /readyz` on core (same window) | 503 | `application/json` | `{"status":"not_ready"}\n` |
+
+On the timed pass those nine responses returned in 1–32 ms (the authenticated geofence read was 32 ms; the others were 1–2 ms).
+
+Recovery timer start, the instant `docker compose start postgres` was issued: `2026-12-18T04:29:42.187Z` (`2026-12-18T10:29:42.187+06:00`).
+
+| Marker | Elapsed from timer start |
+|---|---|
+| `compose start` returned | 198 ms |
+| core `GET /readyz` HTTP 200, body `{"status":"ready"}` | **410 ms** |
+| authenticated `GET /api/v1/geofences/296f2ebb-7a9a-450c-af74-5342c6d702bb` HTTP 200, returned `id` matched `296f2ebb-7a9a-450c-af74-5342c6d702bb` | **427 ms** |
+| Both conditions true | **427 ms** |
+
+The geofence read body contains the fence geometry. That payload is omitted here. The id match is the check `soakattest` uses.
+
+App container `RestartCount` stayed **0** through the stop and the recovery. `StartedAt` for core-api (`2026-12-18T04:28:20.04109476Z`), ingest-gateway (`2026-12-18T04:28:20.040964998Z`), camara-bridge (`2026-12-18T04:28:25.14591428Z`), and camara-simulator (`2026-12-18T04:28:19.538013448Z`) did not change. Postgres `RestartCount` stayed 0 because `compose stop` is an explicit stop. Its `StartedAt` after `compose start` was `2026-12-18T04:29:42.286989766Z`. Docker still showed Postgres `health: starting` at the moment core `/readyz` and the authenticated read were already 200.
+
+### Check 3 — Redis outage and recovery
+
+Redis was stopped with `docker compose stop -t 5 redis` at `2026-12-18T04:29:43.034Z` (`2026-12-18T10:29:43.034+06:00`). Container status was `exited`, exit code 0, `RestartCount` 0. The four app containers stayed up, `RestartCount` 0, same `StartedAt` as above.
+
+| Request | HTTP | Elapsed | Body and headers |
+|---|---|---|---|
+| core `GET /readyz` | 503 | 416 ms | `{"status":"not_ready"}`. Same `Readyz` writer as the byte-captured Postgres-down `/readyz`, whose raw body is that JSON plus `\n` |
+| `GET /api/v1/locations/live` with `geo_session` | 503 | 411 ms | `{"error":{"code":"service_unavailable","message":"redis_unavailable"}}`. `Cache-Control: no-store`. `Pragma: no-cache`. Written by `writeJSON`, which appends `\n` |
+| ingest live point (`soakattest ingest`) | WebSocket ack | — | see below |
+
+Ingest ack while Redis was stopped (`ok: false`):
+
+```
+{"type":"telemetry.ack","device_id":"e8ecb044-b450-42f6-8035-69093c300724","seq":1797568184864355621,"server_time":"2026-12-18T04:29:44Z","ok":false,"mode":"error","message":"failed to store live location","error":"live_store_failed"}
+```
+
+`soakattest ingest` exit code 0 (it prints the ack; the ack itself is fail-closed).
+
+Recovery timer start, the instant `docker compose start redis` was issued: `2026-12-18T04:29:46.093Z` (`2026-12-18T10:29:46.093+06:00`).
+
+| Marker | Elapsed from timer start |
+|---|---|
+| `compose start` returned | 189 ms |
+| core `GET /readyz` HTTP 200, body `{"status":"ready"}` | **292 ms** |
+| ingest `GET /readyz` HTTP 200, body `{"ok":true,"service":"ingest-gateway"}` | **294 ms** |
+| Both `/readyz` probes 200 | **294 ms** |
+
+Post-recovery `GET /api/v1/locations/live` with the same session: HTTP **200** in 4 ms, `Cache-Control: no-store`, `Pragma: no-cache`, body:
+
+```
+{"generated_at":"2026-12-18T04:29:46.589329661Z","points":[]}
+```
+
+`points` is empty. Redis was started with no AOF and no RDB (`appendonly no`, `--save ""`), so the pre-outage live key was gone.
+
+Post-recovery ingest ack:
+
+```
+{"type":"telemetry.ack","kind":"live","device_id":"e8ecb044-b450-42f6-8035-69093c300724","seq":1797568186594684788,"server_time":"2026-12-18T04:29:46Z","ok":true,"mode":"volatile","message":"accepted"}
+```
+
+`TTL live:device:e8ecb044-b450-42f6-8035-69093c300724` = **15**. Cap `SOAK_LIVE_TTL_SECONDS` = 15. `15 > 0`, `15 <= 15`, and `15 <= 90`.
+
+App `RestartCount` values were still **0** after Redis recovery, and the four app `StartedAt` timestamps were unchanged. Redis `RestartCount` stayed 0. Its `StartedAt` after `compose start` was `2026-12-18T04:29:46.192561949Z`. Docker still showed Redis `health: starting` when both `/readyz` probes had already returned 200.
+
+### Privacy checks on this run
+
+| Check | Result |
+|---|---|
+| Soak live TTL | 15 seconds, greater than 0, within the 15 second soak cap, and within 90 seconds |
+| Post-recovery live TTL | 15 seconds, same bounds |
+| Ingest container `LIVE_LOCATION_TTL_SECONDS` | 15 |
+| Live read cache headers | `Cache-Control: no-store` and `Pragma: no-cache` on the Redis-down 503 and on the post-recovery 200 |
+| Carrier label | `evidenceLabel=simulated` |
+| Live read after Redis recovery | HTTP 200, `points: []` |
+| Coordinates, MSISDN, session cookies, bootstrap token, device ingest secret | omitted from this addendum. The Postgres volume that held the soak owner and geofence was removed with `down -v` |
+
+### What this addendum leaves in place
+
+Section 7 stays **NO-GO** until QA updates it. Items 1 and 2 in that section are the logs above, taken on this host against `762eb6bd3e87bce17d59492cb12a098c797b9347`. Item 3 (the `develop` → `main` conflict text) is unchanged by this run.
+
+Signed: GEO Backend Engineer, `2026-12-18T04:31:12Z` UTC, `2026-12-18T10:31:12+06:00`.
