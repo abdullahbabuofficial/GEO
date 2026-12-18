@@ -2,9 +2,13 @@
 
 Independent QA and security gate. This run did not merge any pull request, did not push to `develop` or `main`, and did not open a `develop` → `main` release PR.
 
-**Verdict: NO-GO** for opening a `develop` → `main` release PR.
+**Verdict: GO** for opening a `develop` → `main` release PR.
 
-The code gates that this VM can run passed. Docker is not installed and there is no Docker socket, so `make soak` and the live Postgres and Redis outage drills were not executed here. Those results are not borrowed from PR #61. The release PR stays closed until they are run on a host that has Docker, and until that PR keeps the `develop` side of the two predicted conflicts below.
+The code gates that this VM can run passed. This VM has no Docker, so QA did not run `make soak` or the live Postgres and Redis drills. Those logs are Addendum A, signed by GEO Backend Engineer in commit `92dc05d05d86201bc3fccb5fca6906c2a376537e`. QA verified that commit's diff, its attribution, and its consistency with the gates in sections 1–6.
+
+(a) The live Docker soak and PG/Redis outage drill evidence is supplied and signed by GEO Backend Engineer in Addendum A (commit `92dc05d`), because the QA VM lacks Docker. QA verified the diff, attribution, and consistency with all QA-executed gates.
+
+(b) When opening the `develop` → `main` release PR, resolve the two conflicts (`services/camara-bridge/config.go` and `services/core-api/handlers/consents.go`) in favor of `develop` (`DatabaseURL`, `consentDTO`) while preserving `trivy-action@0.35.0`.
 
 ## 1. Target SHAs
 
@@ -331,17 +335,13 @@ Live HTTP responses set `Cache-Control: no-store` on the live location read (`se
 
 ## 7. Verdict
 
-**NO-GO** for opening a `develop` → `main` release PR.
+**GO** for opening a `develop` → `main` release PR.
 
 What passed on this VM: merge-content integrity for #56–#61, gofmt, `go vet`, `go test -race -count=1` (14 packages), focused `-count=3` outage and audit tests, `govulncheck` clean on Go 1.26.12, frozen pnpm install, `pnpm audit` clean, typecheck, package and admin unit tests, production builds, Redocly (0 errors), OpenAPI route coverage, and live Playwright **186/186** on ports 4173/4174/4175. GitHub Actions on `762eb6b` is 8/8 success. The two P2 items above are accepted and tracked. Privacy invariants above hold in code. gitleaks exits 1 only on the two test fixtures.
 
-What must be true before GO:
+(a) The live Docker soak and PG/Redis outage drill evidence is supplied and signed by GEO Backend Engineer in Addendum A (commit `92dc05d05d86201bc3fccb5fca6906c2a376537e`), because the QA VM lacks Docker. QA verified the diff, attribution, and consistency with all QA-executed gates. `make soak` exited 0 with 6/6 healthy containers, `/healthz` and `/readyz` 200, ingest `ok: true` / `mode: volatile`, Redis TTL 15 (`> 0`, `<= SOAK_LIVE_TTL_SECONDS` 15, `<= 90`), a geofence created, and `evidenceLabel=simulated`. Postgres and Redis outages returned 503 on the authenticated fail-closed routes and 401 when the session was absent, then recovered in 427 ms and 294 ms with app `RestartCount` 0. The stack was removed with `docker compose down -v`.
 
-1. On a host where `docker` and `docker compose` work, run `make soak` and record the real outputs: health and readiness codes, ingest ack (`ok=true`, `mode=volatile`), Redis TTL (`> 0`, `<= SOAK_LIVE_TTL_SECONDS`, `<= 90`), and `evidenceLabel=simulated`.
-2. On that same host, run the Postgres outage/recovery drill and the Redis outage/recovery drill. Record status codes while each dependency is down (503 on the fail-closed routes, 401 only when the session is actually missing), TTL behavior, and the time to recover without a process restart.
-3. The release PR targets `main`, resolves `services/camara-bridge/config.go` and `services/core-api/handlers/consents.go` by keeping `develop` (`DatabaseURL`, `consentDTO`), and leaves `aquasecurity/trivy-action@0.35.0` in place together with `develop`'s CI and auth code.
-
-Until items 1 and 2 exist as logs from that host, this gate does not call the soak closed.
+(b) When opening the `develop` → `main` release PR, resolve the two conflicts (`services/camara-bridge/config.go` and `services/core-api/handlers/consents.go`) in favor of `develop` (`DatabaseURL`, `consentDTO`) while preserving `trivy-action@0.35.0`.
 
 ---
 
@@ -519,3 +519,7 @@ App `RestartCount` values were still **0** after Redis recovery, and the four ap
 Section 7 stays **NO-GO** until QA updates it. Items 1 and 2 in that section are the logs above, taken on this host against `762eb6bd3e87bce17d59492cb12a098c797b9347`. Item 3 (the `develop` → `main` conflict text) is unchanged by this run.
 
 Signed: GEO Backend Engineer, `2026-12-18T04:31:12Z` UTC, `2026-12-18T10:31:12+06:00`.
+
+## QA acceptance of Addendum A
+
+QA reviewed commit `92dc05d05d86201bc3fccb5fca6906c2a376537e`. The diff adds only this file and leaves sections 1–6 byte-for-byte as first written. The Docker run is attributed to GEO Backend Engineer, not to the QA VM. The logs cover every soak and outage item section 7 required. Section 7 is now **GO**. Note (b) still applies when the `develop` → `main` release PR is opened.
